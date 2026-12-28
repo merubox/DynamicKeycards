@@ -35,9 +35,9 @@ public class ReceiverScreen extends AbstractDeviceModeScreen<ReceiverMenu> {
     @Override
     protected List<ModeSpec> modes() {
         return List.of(
-                new ModeSpec(ModeButton.ICON_BUTTON, "pulse_mode",
+                ModeSpec.inButtonRow(0, ModeButton.ICON_BUTTON, "pulse_mode",
                         () -> menu.getDevice().getMode() == ReceiverMode.PULSE),
-                new ModeSpec(ModeButton.ICON_LEVER, "toggle_mode",
+                ModeSpec.inButtonRow(1, ModeButton.ICON_LEVER, "toggle_mode",
                         () -> menu.getDevice().getMode() == ReceiverMode.TOGGLE));
     }
 

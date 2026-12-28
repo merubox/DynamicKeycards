@@ -22,6 +22,7 @@ public class DKCreativeTabs {
                         // right after it, ahead of every card - see DKItems.DK_CHIP's own doc.
                         DKBlocks.TAB_BLOCKS.forEach(item -> output.accept(item.get()));
                         output.accept(DKItems.DK_CHIP.get());
+                        output.accept(DKItems.LINKER.get());
                         DKItems.TAB_ITEMS.forEach(item -> output.accept(item.get()));
                     })
                     .build());

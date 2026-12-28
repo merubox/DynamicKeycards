@@ -354,9 +354,10 @@ public class SensorRangeClientHandler {
         // ambient (not hovered): no face texture at all
         if (hovered) {
             VertexConsumer faceConsumer = buffer.getBuffer(FACE_TRANSLUCENT);
+            boolean fromInside = animatedBox.contains(cam);
             for (Direction face : Direction.values()) {
                 float alpha = (face == lookedFace ? FACE_ALPHA_LOOKED : FACE_ALPHA_OTHER) * fadeAlpha;
-                bufferFace(pose, faceConsumer, animatedBox, face, r, g, b, alpha);
+                bufferFace(pose, faceConsumer, animatedBox, face, fromInside, r, g, b, alpha);
             }
             buffer.endBatch(FACE_TRANSLUCENT);
         }
@@ -447,38 +448,25 @@ public class SensorRangeClientHandler {
      * on a whole number before it looks right. Only the fixed (perpendicular-to-the-face)
      * coordinate is inset, to avoid z-fighting with the edge lines.
      */
-    private static void bufferFace(PoseStack.Pose pose, VertexConsumer consumer, AABB box, Direction face,
+    private static void bufferFace(PoseStack.Pose pose, VertexConsumer consumer, AABB box, Direction face, boolean fromInside,
                                     float r, float g, float b, float alpha) {
         double inset = 0.01;
         float minX = (float) box.minX, maxX = (float) box.maxX;
         float minY = (float) box.minY, maxY = (float) box.maxY;
         float minZ = (float) box.minZ, maxZ = (float) box.maxZ;
         float xSize = maxX - minX, ySize = maxY - minY, zSize = maxZ - minZ;
-        switch (face) {
-            case DOWN -> {
-                float y = (float) (box.minY + inset);
-                BoxRenderUtil.litQuad(pose, consumer, minX, y, maxZ, minX, y, minZ, maxX, y, minZ, maxX, y, maxZ, xSize, zSize, r, g, b, alpha);
-            }
-            case UP -> {
-                float y = (float) (box.maxY - inset);
-                BoxRenderUtil.litQuad(pose, consumer, minX, y, minZ, minX, y, maxZ, maxX, y, maxZ, maxX, y, minZ, xSize, zSize, r, g, b, alpha);
-            }
-            case NORTH -> {
-                float z = (float) (box.minZ + inset);
-                BoxRenderUtil.litQuad(pose, consumer, maxX, maxY, z, maxX, minY, z, minX, minY, z, minX, maxY, z, xSize, ySize, r, g, b, alpha);
-            }
-            case SOUTH -> {
-                float z = (float) (box.maxZ - inset);
-                BoxRenderUtil.litQuad(pose, consumer, minX, maxY, z, minX, minY, z, maxX, minY, z, maxX, maxY, z, xSize, ySize, r, g, b, alpha);
-            }
-            case WEST -> {
-                float x = (float) (box.minX + inset);
-                BoxRenderUtil.litQuad(pose, consumer, x, maxY, minZ, x, minY, minZ, x, minY, maxZ, x, maxY, maxZ, zSize, ySize, r, g, b, alpha);
-            }
-            case EAST -> {
-                float x = (float) (box.maxX - inset);
-                BoxRenderUtil.litQuad(pose, consumer, x, maxY, maxZ, x, minY, maxZ, x, minY, minZ, x, maxY, minZ, zSize, ySize, r, g, b, alpha);
-            }
+        boolean positive = face.getAxisDirection() == Direction.AxisDirection.POSITIVE;
+        float x = (float) (positive ? box.maxX - inset : box.minX + inset);
+        float y = (float) (positive ? box.maxY - inset : box.minY + inset);
+        float z = (float) (positive ? box.maxZ - inset : box.minZ + inset);
+        // faces only show from the side they wind towards, and the opposite one winds the other way
+        switch (fromInside ? face.getOpposite() : face) {
+            case DOWN -> BoxRenderUtil.litQuad(pose, consumer, minX, y, maxZ, minX, y, minZ, maxX, y, minZ, maxX, y, maxZ, xSize, zSize, r, g, b, alpha);
+            case UP -> BoxRenderUtil.litQuad(pose, consumer, minX, y, minZ, minX, y, maxZ, maxX, y, maxZ, maxX, y, minZ, xSize, zSize, r, g, b, alpha);
+            case NORTH -> BoxRenderUtil.litQuad(pose, consumer, maxX, maxY, z, maxX, minY, z, minX, minY, z, minX, maxY, z, xSize, ySize, r, g, b, alpha);
+            case SOUTH -> BoxRenderUtil.litQuad(pose, consumer, minX, maxY, z, minX, minY, z, maxX, minY, z, maxX, maxY, z, xSize, ySize, r, g, b, alpha);
+            case WEST -> BoxRenderUtil.litQuad(pose, consumer, x, maxY, minZ, x, minY, minZ, x, minY, maxZ, x, maxY, maxZ, zSize, ySize, r, g, b, alpha);
+            case EAST -> BoxRenderUtil.litQuad(pose, consumer, x, maxY, maxZ, x, minY, maxZ, x, minY, minZ, x, maxY, minZ, zSize, ySize, r, g, b, alpha);
         }
     }
 }

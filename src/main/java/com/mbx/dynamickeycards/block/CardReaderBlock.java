@@ -34,6 +34,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -48,7 +49,6 @@ import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.gameevent.GameEvent;
-import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -172,8 +172,7 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
             if (!level.isClientSide) {
                 if (reader.isResetPending()) {
                     reader.clearCardsInGroup();
-                    reader.setRegisterMode(false);
-                    setMode(level, pos, state, CardReaderMode.OFF);
+                    reader.clearPendingActions();
                     message(player, "reset_complete", ChatFormatting.WHITE);
                     DKSounds.remove(level, pos);
                 } else {
@@ -217,13 +216,13 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         // The three unplaced-device items are handled here rather than in each item's own useOn,
         // so they aren't swallowed by the SKIP_DEFAULT_BLOCK_INTERACTION fallback below.
         if (stack.getItem() instanceof BoundSensorBlockItem sensorItem) {
-            return bindSensorItem(sensorItem, stack, state, level, pos, player);
+            return bindSensorItem(sensorItem, stack, level, pos, player);
         }
         if (stack.getItem() instanceof LinkedReaderBlockItem readerItem) {
-            return linkReaderItem(readerItem, stack, state, level, pos, player);
+            return linkReaderItem(readerItem, stack, level, pos, player);
         }
         if (stack.getItem() instanceof SourceBindableItem) {
-            return bindReceiverItem(stack, state, level, pos, player);
+            return bindReceiverItem(stack, level, pos, player);
         }
         if (player.isSpectator() || !(stack.getItem() instanceof KeycardItem)
                 || !(level.getBlockEntity(pos) instanceof CardReaderBlockEntity reader)) {
@@ -256,8 +255,8 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
     }
 
     /** Tunes an unplaced advanced sensor to this reader, so placing it completes the link. */
-    private ItemInteractionResult bindSensorItem(BoundSensorBlockItem sensorItem, ItemStack stack, BlockState state,
-                                                 Level level, BlockPos pos, Player player) {
+    private ItemInteractionResult bindSensorItem(BoundSensorBlockItem sensorItem, ItemStack stack, Level level,
+                                                 BlockPos pos, Player player) {
         CardReaderBlockEntity reader = armedReaderOrDeny(level, pos, player);
         if (reader == null) {
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
@@ -265,7 +264,7 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         if (!level.isClientSide) {
             sensorItem.bindTo(stack, reader.getDeviceId());
             syncBoundItemToClient(player, reader, pos);
-            consumeArmingAndAnnounceTuned(level, pos, state, player, reader);
+            announceTuned(player, reader);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
     }
@@ -275,8 +274,8 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
      * (see {@link CardReaderBlockEntity#accepts}) - each reader keeps its own owner, mode/frequency,
      * and pulse.
      */
-    private ItemInteractionResult linkReaderItem(LinkedReaderBlockItem readerItem, ItemStack stack, BlockState state,
-                                                 Level level, BlockPos pos, Player player) {
+    private ItemInteractionResult linkReaderItem(LinkedReaderBlockItem readerItem, ItemStack stack, Level level,
+                                                 BlockPos pos, Player player) {
         CardReaderBlockEntity reader = armedReaderOrDeny(level, pos, player);
         if (reader == null) {
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
@@ -284,21 +283,19 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         if (!level.isClientSide) {
             readerItem.linkTo(stack, reader.getDeviceId());
             syncBoundItemToClient(player, reader, pos);
-            consumeArmingAndAnnounceTuned(level, pos, state, player, reader);
+            announceTuned(player, reader);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
     }
 
     /** Binds an unplaced receiver to this reader as its wireless source. */
-    private ItemInteractionResult bindReceiverItem(ItemStack stack, BlockState state, Level level,
-                                                   BlockPos pos, Player player) {
+    private ItemInteractionResult bindReceiverItem(ItemStack stack, Level level, BlockPos pos, Player player) {
         CardReaderBlockEntity reader = armedReaderOrDeny(level, pos, player);
         if (reader == null) {
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
         if (!level.isClientSide) {
-            reader.setRegisterMode(false);
-            setMode(level, pos, state, CardReaderMode.OFF);
+            reader.clearPendingActions();
         }
         return SignalSource.tryBindReceiverItem(stack, level, pos, player, reader);
     }
@@ -332,7 +329,7 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         }
         if (reader.isRegisterMode()) {
             if (!level.isClientSide) {
-                toggleCardRegistration(stack, state, level, pos, player, hand, reader);
+                toggleCardRegistration(stack, level, pos, player, hand, reader);
             }
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
@@ -369,11 +366,11 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
      * register-mode on/off toggle itself needs it (see this class's doc for the
      * "등록모드 켜고 끄기만 웅크림 필수" gesture principle).
      *
-     * <p>Server-side only; the caller checks that. Spends the arming either way, like every other
-     * register-mode action.
+     * <p>Server-side only; the caller checks that. Register mode stays on afterwards, so a whole
+     * stack of different cards can be done in one go - see {@link #tickRegisterMode}.
      */
-    private void toggleCardRegistration(ItemStack stack, BlockState state, Level level, BlockPos pos,
-                                        Player player, InteractionHand hand, CardReaderBlockEntity reader) {
+    private void toggleCardRegistration(ItemStack stack, Level level, BlockPos pos, Player player,
+                                        InteractionHand hand, CardReaderBlockEntity reader) {
         UUID ownKey = KeycardItem.ownKey(stack);
         if (stack.getItem() instanceof CrewMemberKeycardItem) {
             // members are pure pass tokens bound to their manager: no registering, no per-reader
@@ -425,8 +422,7 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
             message(player, "register_complete", ChatFormatting.GREEN);
             DKSounds.confirm(level, pos);
         }
-        reader.setRegisterMode(false);
-        setMode(level, pos, state, CardReaderMode.OFF);
+        reader.clearPendingActions();
     }
 
     /**
@@ -449,19 +445,12 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
     }
 
     /**
-     * Spends the one tuning that arming register mode granted, then reports it. One arming grants
-     * exactly one tuning, same as one card registration - otherwise leaving register mode armed
-     * (nothing times it out) would let every stranger who walks up tune their own device to this
-     * reader, one after another.
-     *
-     * <p>White, not green: this only tunes the held item. The connection isn't "complete" (green)
+     * White, not green: this only tunes the held item. The connection isn't "complete" (green)
      * until it's placed - see {@code AdvancedSensorBlockEntity#announcePlaced} - and no sound
      * plays here either, only the completed connection gets one.
      */
-    private void consumeArmingAndAnnounceTuned(Level level, BlockPos pos, BlockState state,
-                                               Player player, CardReaderBlockEntity reader) {
-        reader.setRegisterMode(false);
-        setMode(level, pos, state, CardReaderMode.OFF);
+    private static void announceTuned(Player player, CardReaderBlockEntity reader) {
+        reader.clearPendingActions();
         player.displayClientMessage(
                 Component.translatable("dynamickeycards.link_device.tuned").withStyle(ChatFormatting.WHITE), true);
     }
@@ -531,8 +520,7 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
                 } else if (reader.isResetPending()) {
                     // confirmed: wipe every registered card
                     reader.clearCardsInGroup();
-                    reader.setRegisterMode(false);
-                    setMode(level, pos, state, CardReaderMode.OFF);
+                    reader.clearPendingActions();
                     message(player, "reset_complete", ChatFormatting.WHITE);
                     DKSounds.remove(level, pos);
                 } else {
@@ -610,10 +598,33 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         }
         return (lvl, pos, st, be) -> {
             if (be instanceof CardReaderBlockEntity reader) {
+                tickRegisterMode(lvl, pos, st, reader);
                 tickPulseTimeout(lvl, pos, st, reader);
                 reader.tickSignalSourcePublish(lvl);
             }
         };
+    }
+
+    /**
+     * Register mode lasts until it is sneak-clicked off or whoever armed it is gone: too far away,
+     * in another dimension, or offline. Nothing done in it ends it, as setting a reader up is
+     * rarely a single step. But while it's on, anyone may register a card or link a device here,
+     * and the reader lets nobody through - so it must not be left behind, only stood next to.
+     */
+    private static void tickRegisterMode(Level level, BlockPos pos, BlockState state, CardReaderBlockEntity reader) {
+        if (!reader.isRegisterMode() || !(level instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        UUID armedBy = reader.getRegisterModeArmedBy();
+        Player player = armedBy == null ? null : serverLevel.getServer().getPlayerList().getPlayer(armedBy);
+        if (player != null && player.level() == level && DeviceRange.isWithin(player, pos, DKConfig.REGISTER_MODE_RANGE.get())) {
+            return;
+        }
+        reader.setRegisterMode(null);
+        setMode(level, pos, state, CardReaderMode.OFF);
+        if (player != null) {
+            message(player, "register_left", ChatFormatting.WHITE);
+        }
     }
 
     /**
@@ -683,14 +694,14 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
             releasePulse(state, level, pos);
             state = level.getBlockState(pos);
         }
-        reader.setRegisterMode(true);
+        reader.setRegisterMode(player.getUUID());
         setMode(level, pos, state, CardReaderMode.REGISTER);
         message(player, "register_prompt", ChatFormatting.WHITE);
         DKSounds.arm(level, pos);
     }
 
     private void cancelRegisterMode(Level level, BlockPos pos, BlockState state, CardReaderBlockEntity reader, Player player) {
-        reader.setRegisterMode(false);
+        reader.setRegisterMode(null);
         setMode(level, pos, state, CardReaderMode.OFF);
         message(player, "register_cancelled", ChatFormatting.WHITE);
         DKSounds.remove(level, pos);
@@ -759,11 +770,6 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         return true;
     }
 
-    @Override
-    public PushReaction getPistonPushReaction(BlockState state) {
-        return PushReaction.DESTROY;
-    }
-
     private void updateNeighbors(BlockState state, Level level, BlockPos pos) {
         level.updateNeighborsAt(pos, this);
         level.updateNeighborsAt(pos.relative(getConnectedDirection(state).getOpposite()), this);
@@ -775,6 +781,21 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
 
     private static void message(Player player, String key, ChatFormatting color) {
         player.displayClientMessage(Component.translatable("dynamickeycards.card_reader." + key).withStyle(color), true);
+    }
+
+    /**
+     * Vanilla's attached-block rule ({@code FaceAttachedHorizontalDirectionalBlock#updateShape})
+     * pops this off the moment its supporting block goes, which would make mining the wall the
+     * cheap way around {@code /dynamickeycards protect} - so a protected device holds on in
+     * mid-air instead. See {@link DeviceProtection#onSupportLost}.
+     */
+    @Override
+    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
+                                     LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (getConnectedDirection(state).getOpposite() == direction && !state.canSurvive(level, pos)) {
+            return DeviceProtection.onSupportLost(state, level, pos);
+        }
+        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }
 
     @Override

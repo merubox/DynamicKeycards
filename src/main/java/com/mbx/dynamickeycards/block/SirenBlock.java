@@ -2,6 +2,7 @@ package com.mbx.dynamickeycards.block;
 
 import com.mbx.dynamickeycards.DKSounds;
 import com.mbx.dynamickeycards.item.SirenBlockItem;
+import com.mbx.dynamickeycards.item.SourceBindableItem;
 import com.mbx.dynamickeycards.menu.SirenMenu;
 import com.mbx.dynamickeycards.registry.DKBlockEntities;
 import com.mojang.serialization.MapCodec;
@@ -9,6 +10,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
@@ -18,6 +20,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -124,7 +127,9 @@ public class SirenBlock extends FaceAttachedHorizontalDirectionalBlock implement
         if (sourceId == null) {
             return;
         }
-        siren.setBoundSource(sourceId);
+        // filed by kind here, from what the item noted while the source was in hand - see
+        // SirenBlockEntity's two binding fields
+        siren.bindSource(sourceId, SourceBindableItem.boundSourceIsReader(stack));
         if (placer instanceof Player player) {
             player.displayClientMessage(
                     Component.translatable("dynamickeycards.link_device.linked").withStyle(ChatFormatting.GREEN), true);
@@ -165,7 +170,7 @@ public class SirenBlock extends FaceAttachedHorizontalDirectionalBlock implement
         if (!(level.getBlockEntity(pos) instanceof SirenBlockEntity siren)) {
             return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         }
-        if (!MaintenanceAccess.hasReaderLinkedAccess(player, stack, level, siren.getBoundSource())) {
+        if (!MaintenanceAccess.hasReaderLinkedAccess(player, stack, level, siren.getBoundReader())) {
             if (!level.isClientSide) {
                 player.displayClientMessage(
                         Component.translatable("dynamickeycards.link_device.maintenance_denied").withStyle(ChatFormatting.RED), true);
@@ -204,6 +209,33 @@ public class SirenBlock extends FaceAttachedHorizontalDirectionalBlock implement
     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         Direction toSupport = getConnectedDirection(state).getOpposite();
         return Block.canSupportCenter(level, pos.relative(toSupport), toSupport.getOpposite());
+    }
+
+    /**
+     * Vanilla's attached-block rule ({@code FaceAttachedHorizontalDirectionalBlock#updateShape})
+     * pops this off the moment its supporting block goes, which would make mining the wall the
+     * cheap way around {@code /dynamickeycards protect} - so a protected device holds on in
+     * mid-air instead. See {@link DeviceProtection#onSupportLost}.
+     */
+    @Override
+    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
+                                     LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (getConnectedDirection(state).getOpposite() == direction && !state.canSurvive(level, pos)) {
+            return DeviceProtection.onSupportLost(state, level, pos);
+        }
+        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
+        if (!moved && !state.is(newState.getBlock()) && level.getBlockEntity(pos) instanceof SirenBlockEntity siren) {
+            if (level.isClientSide) {
+                ClientDeviceCache.unregister(siren.getDeviceId());
+            } else if (level instanceof ServerLevel serverLevel) {
+                DeviceIndex.get(serverLevel).unregister(siren.getDeviceId());
+            }
+        }
+        super.onRemove(state, level, pos, newState, moved);
     }
 
     @Override

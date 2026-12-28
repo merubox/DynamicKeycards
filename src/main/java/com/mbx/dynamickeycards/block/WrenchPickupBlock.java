@@ -4,6 +4,7 @@ import com.mbx.dynamickeycards.DKSounds;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -30,6 +31,18 @@ public interface WrenchPickupBlock {
                                                Player player, WrenchPickupTarget device) {
         if (level.isClientSide) {
             return ItemInteractionResult.sidedSuccess(true);
+        }
+        // A wrench takes a device out through level.removeBlock, which fires no BlockEvent.BreakEvent
+        // and so never reaches DKBlockProtection - without this a protected device could simply be
+        // wrenched away by its owner, which is exactly what /dynamickeycards protect promises it
+        // can't be. Operators are let through as they are for mining, and need no extra warning
+        // here: the confirm-then-act below already is one.
+        if (level instanceof ServerLevel serverLevel && !player.hasPermissions(2)
+                && DeviceProtection.isProtected(serverLevel, pos)) {
+            player.displayClientMessage(
+                    Component.translatable("dynamickeycards.protect.denied").withStyle(ChatFormatting.RED), true);
+            DKSounds.deny(level, pos);
+            return ItemInteractionResult.sidedSuccess(false);
         }
         if (!device.isWrenchPickupPending()) {
             device.armWrenchPickupPending();

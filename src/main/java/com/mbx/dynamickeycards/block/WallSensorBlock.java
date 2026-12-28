@@ -17,9 +17,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -61,6 +61,7 @@ public class WallSensorBlock extends HorizontalDirectionalBlock implements Entit
         super(settings);
         this.registerDefaultState(this.stateDefinition.any()
                 .setValue(FACING, Direction.NORTH)
+                .setValue(MIRRORED, false)
                 .setValue(PRESENT, false));
     }
 
@@ -71,7 +72,13 @@ public class WallSensorBlock extends HorizontalDirectionalBlock implements Entit
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING, PRESENT);
+        builder.add(FACING, MIRRORED, PRESENT);
+    }
+
+    @Override
+    protected BlockState mirror(BlockState state, Mirror mirror) {
+        BlockState turned = super.mirror(state, mirror);
+        return mirror == Mirror.NONE ? turned : turned.cycle(MIRRORED);
     }
 
     @Override
@@ -129,7 +136,7 @@ public class WallSensorBlock extends HorizontalDirectionalBlock implements Entit
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                       LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (direction == state.getValue(FACING).getOpposite() && !state.canSurvive(level, pos)) {
-            return Blocks.AIR.defaultBlockState();
+            return DeviceProtection.onSupportLost(state, level, pos);
         }
         return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }

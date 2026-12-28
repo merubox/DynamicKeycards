@@ -19,6 +19,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -198,12 +199,7 @@ public class ReceiverBlock extends FaceAttachedHorizontalDirectionalBlock implem
             if (level.isClientSide) {
                 ClientDeviceCache.unregister(receiver.getDeviceId());
             } else if (level instanceof ServerLevel serverLevel) {
-                DeviceIndex index = DeviceIndex.get(serverLevel);
-                index.unregister(receiver.getDeviceId());
-                UUID boundSource = receiver.getBoundSource();
-                if (boundSource != null) {
-                    index.unregisterReceiver(boundSource, receiver);
-                }
+                DeviceIndex.get(serverLevel).unregister(receiver.getDeviceId());
             }
         }
         super.onRemove(state, level, pos, newState, moved);
@@ -230,6 +226,21 @@ public class ReceiverBlock extends FaceAttachedHorizontalDirectionalBlock implem
     private void updateNeighbors(BlockState state, Level level, BlockPos pos) {
         level.updateNeighborsAt(pos, this);
         level.updateNeighborsAt(pos.relative(getConnectedDirection(state).getOpposite()), this);
+    }
+
+    /**
+     * Vanilla's attached-block rule ({@code FaceAttachedHorizontalDirectionalBlock#updateShape})
+     * pops this off the moment its supporting block goes, which would make mining the wall the
+     * cheap way around {@code /dynamickeycards protect} - so a protected device holds on in
+     * mid-air instead. See {@link DeviceProtection#onSupportLost}.
+     */
+    @Override
+    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
+                                     LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (getConnectedDirection(state).getOpposite() == direction && !state.canSurvive(level, pos)) {
+            return DeviceProtection.onSupportLost(state, level, pos);
+        }
+        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }
 
     @Override

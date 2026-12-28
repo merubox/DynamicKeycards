@@ -2,7 +2,7 @@
 
 [한국어 버전 (Korean version)](MANUAL_KO.md)
 
-For version 0.1.9. Every interaction is a **right-click**; "sneak" means holding Shift.
+For version 0.2.0. Every interaction is a **right-click**; "sneak" means holding Shift.
 
 ---
 
@@ -95,8 +95,8 @@ resetting — still wants the card in your hand.
 
 ### DK Chip (crafting material)
 A component used across the mod's devices. It has no behavior of its own; it goes into the
-five card readers, the sensors, the transmitter, the receiver, the siren, and the estate
-keycard (see §7).
+five card readers, the sensors, the transmitter, the receiver, the siren, the linker, and
+the estate keycard (see §8).
 
 ---
 
@@ -111,7 +111,7 @@ Placeable on floors, walls, and ceilings.
 - Once the owner **registers** a card, that card operates the reader.
 - Using a registered card (standing) emits a **brief redstone signal** (strength 15,
   strongly powering the mounting face). The default length is 3 seconds, configurable
-  via `defaultPulseLengthTicks` (see §10).
+  via `defaultPulseLengthTicks` (see §11).
 - One card can be registered on many readers, and one reader can hold many cards.
 - Forked cards are managed **individually**: removing one card's registration only
   stops that card — related copies keep working.
@@ -153,6 +153,11 @@ Results are audible too: **pass = high bell**, **registered = bright pling**,
 | Any other item | Nothing | Nothing |
 
 **Register mode armed** (same for owner and non-owner)
+
+Register mode **stays on** while you work, so you can register as many cards and link as many
+devices as you like. It ends when somebody sneak-clicks it off, or when whoever armed it goes
+more than 32 blocks away (configurable, see §11), changes dimension, or logs out. While it is on, the reader lets nobody
+through and anybody can register cards or link devices to it, so turn it off when you are done.
 
 > **Gesture principle**: toggling register mode on and off is the **only** gesture that
 > requires sneaking. Everything else — registering/unregistering cards, binding devices,
@@ -197,9 +202,8 @@ bound to that reader's owner**.
   signal mode/frequency, signal length. You still register or remove a card at
   one specific reader — linking only changes which cards each reader *accepts*,
   not where you manage them.
-- There's currently no way to unlink two already-placed readers — only cancel
-  before placing, by right-clicking empty air with the unplaced item. Breaking
-  a linked reader does remove it from its former group entirely.
+- Readers that are already placed are linked and unlinked with a **linker** (see §7).
+  Breaking a linked reader removes it from its former group entirely.
 
 ---
 
@@ -278,7 +282,7 @@ ceiling block and is fully symmetric (no facing).
   reader's signal does.
 - **Release delay**: configurable per sensor, how long the signal keeps going after
   the last detection (0 ticks cuts it the instant nothing's left). Same adjustment
-  screen as a reader's signal length — see the Create notes in §8.
+  screen as a reader's signal length — see the Create notes in §9.
 - **No ownership** — anyone can configure or pick one up.
 - Breaking a sensor loses its configuration (range, release delay, and, for the
   advanced tier, its binding and color too).
@@ -288,11 +292,11 @@ ceiling block and is fully symmetric (no facing).
   dust consumed. A red-edged box appears around its current detection range,
   visible only while you're holding that same redstone dust stack.
 - **Ctrl+scroll** while looking at the box grows or shrinks it one cell at a time,
-  toward whichever face of the box you're looking at.
+  toward whichever face of the box you're looking at. It works from inside the box too.
 - **Right-click again** (same redstone, while looking at the box) confirms the new
   range — this consumes 1 redstone dust, but only if the range actually changed.
 - **Left-click** while looking at the box cancels instead, no dust consumed.
-- The maximum reach is a **3×3×3 volume** — any smaller box inside it is fine too,
+- By default the maximum reach is a **3×3×3 volume** (configurable, see §11) — any smaller box inside it is fine too,
   it doesn't have to include the sensor's own cell:
   - **Ceiling sensor**: a 3×3×3 cube centered on the sensor horizontally, with the
     sensor's own cell as its top layer, reaching 2 cells straight down from there.
@@ -314,20 +318,17 @@ ceiling block and is fully symmetric (no facing).
   independently adjustable, since a proximity sensor and a tap reader are used
   differently enough that they shouldn't share one timing knob.
 - While bound, whenever a nearby player in the sensor's detection zone carries a
-  card the reader would accept — anywhere in their inventory, not just their hand —
+  card the reader would accept — anywhere in their inventory, or worn in the necklace slot —
   the sensor triggers the reader's own accept signal remotely: same sound, same light,
   same redstone, as if physically tapped. The sensor's own local signal fires too,
   on the same detection.
 
 ### Advanced sensors: binding to another sensor
-- Hold an unplaced advanced sensor and right-click an existing one (plain or
-  advanced) to bind them instead — same gesture, message flow, and highlight as
-  binding to a reader above.
-- Binding to a **plain** sensor is one-directional: the newly placed sensor's own detection
-  remotely holds the target's signal on, the same way a bound sensor drives a
-  reader, but the plain target never drives anything back.
-- Binding to another **advanced** sensor is mutual: placing it points both sensors
-  at each other, so each one's own detection also drives the other's signal.
+- Hold an unplaced advanced sensor and right-click an existing advanced one to bind
+  them instead — same gesture, message flow, and highlight as binding to a reader
+  above.
+- The binding is mutual: placing it points both sensors at each other, so each one's
+  own detection also drives the other's signal.
 - A sensor can only be bound to one thing at a time (a reader, or another sensor —
   never both), on either end of the relationship. Right-clicking a sensor that's
   already bound to something refuses with a message rather than replacing its
@@ -435,6 +436,12 @@ itself.
 The light itself is identical in all three, so a muted siren is still a working warning
 light.
 
+### Trigger (sirens linked to a reader)
+| Setting | Behavior |
+|---|---|
+| **On Accept** | Runs for as long as the reader's accept signal does |
+| **On Refusal** | Runs when the reader turns a card away. The refusal itself lasts one second, so the release delay decides how long the siren keeps going |
+
 ### Turn speed and release delay
 | Setting | Range |
 |---|---|
@@ -453,7 +460,71 @@ picks it up after a confirming second click.
 
 ---
 
-## 7. Recipes
+## 7. Linker
+
+Links and unlinks devices that are **already placed**. Devices you are about to place can
+still be tuned in your hand first, as described in the sections above.
+
+### Linking
+- Right-click the two devices **one after the other, in either order**. The first one gets
+  an outline, and the linker's screen shows how it is going:
+
+  | Screen | Meaning |
+  |---|---|
+  | Off | Nothing is selected |
+  | Blinking green | A device is selected, waiting for the one to link it with |
+  | Green | Linked |
+  | Red | Refused, or asking you to click again to unlink |
+
+- Right-click empty air, or the selected device again, to let go of it.
+- A card reader has to be in **register mode** when you click it, whoever you are.
+
+| | Advanced sensor | Receiver | Siren | Card reader |
+|---|---|---|---|---|
+| **Card reader** | ✔ | ✔ | ✔ | ✔ (shared cards, see §2) |
+| **Advanced sensor** | ✔ | ✔ | ✔ | ✔ |
+| **Transmitter** | – | ✔ | ✔ | – |
+
+- **Linking several devices**: start with the reader, transmitter, or advanced sensor they
+  should all link to. It stays selected after each link, so just keep clicking. Your
+  own reader stays usable even after its register mode ends; with somebody else's, it has to
+  stay on until you are done.
+- A device that is already linked to something has to be unlinked first. An advanced sensor
+  linked to a reader can't be listened to by receivers and sirens — link those to the
+  reader itself.
+
+### Unlinking
+- **Sneak-right-click** a device, then do it again within 3 seconds to confirm.
+- If the device is linked to a reader, this takes that reader's **owner**, or somebody
+  carrying a maintenance card that covers it. On a protected reader (see §11) only an
+  operator can unlink devices.
+- An advanced sensor taken off a reader keeps its settings and **detects nothing until it is
+  linked again**. To use it on its own, pick it up and place it anew. A siren keeps its
+  settings too, and still answers to plain redstone.
+- A reader taken out of a group stops sharing cards with it. The rest of the group stays
+  together.
+
+### Link lines
+While a linker is in either hand, a line is drawn between every two linked devices within
+64 blocks. A link that involves a reader is shown only to those who could unlink it: the
+reader's owner, or somebody carrying a maintenance card that covers it. Two linked readers
+show their line only to somebody who can maintain both.
+
+An **amber outline** marks a device that has lost its link and needs linking again: a copy of
+a linked sensor or siren, one that was unlinked from its reader, or anything whose reader,
+transmitter, or sensor has been removed. A copied receiver isn't marked, as it starts out like
+a new one.
+
+### Copied devices
+Whether a device is copied with a Create schematic, `/clone`, or Ctrl + pick block in
+creative, the copy keeps its **registered cards and settings** and starts out **unlinked and
+unprotected**. The original is unaffected. Copies of sensors and sirens that had been linked to
+a reader are left as if they had just been unlinked from it; link them with a linker and they
+carry on with the settings they had.
+
+---
+
+## 8. Recipes
 
 ### DK Chip
 (empty) – copper ingot – (empty) / gold ingot – redstone – quartz / iron nugget ×3
@@ -476,6 +547,9 @@ gold ingot – hopper – gold ingot / redstone – DK chip – redstone / obsid
 
 ### Siren
 (empty) – red stained glass – (empty) / red stained glass – redstone lamp – red stained glass / iron ingot – DK chip – iron ingot
+
+### Linker
+(empty) – (empty) – lightning rod / (empty) – DK chip – (empty) / iron ingot – (empty) – (empty)
 
 ### Transmitter / Receiver
 - **Transmitter**: (empty) – lightning rod – (empty) / gold ingot – DK chip – gold ingot / (empty) – paper – (empty)
@@ -507,14 +581,15 @@ preserved across the swap.**
 
 ---
 
-## 8. Compatibility notes
+## 9. Compatibility notes
 - None of this mod's blocks can be picked up by sneak-click carrying mods
   (e.g. Carry On) — readers, duplicators, sensors, transmitters, receivers and sirens
   alike.
 - Metal ingredients use common tags (`c:ingots/iron`, etc.), so equivalent materials
   from other mods work in the recipes.
 - With **Jade** installed, looking at a reader shows its owner and whether register
-  mode is armed, and looking at a duplicator shows whether a copy is pending
+  mode is armed, and looking at a duplicator shows whether a copy is pending.
+  Protected devices (see §11) say so as well
   (optional — no effect when Jade is absent).
 - Opening config screens and picking devices up can also be done with a maintenance card
   (see §1). The wrench notes below concern Create's **Redstone Link** wireless integration
@@ -540,11 +615,13 @@ preserved across the swap.**
     to you" response. Sensors have no owner, so anyone can pick one up.
   - A bound advanced sensor has its signal mode/frequency slots locked (the reader
     it's bound to owns those) — only its own signal length stays adjustable there.
+  - **Schematics** carry a device's registered cards and settings (see §7). An adjusted
+    detection range turns and mirrors along with the schematic.
   - Optional — a device behaves as it always has when Create isn't installed.
 
 ---
 
-## 9. Recipe viewer (EMI)
+## 10. Recipe viewer (EMI)
 If [EMI](https://modrinth.com/mod/emi) is installed, the card **machines** show up in
 its recipe browser — because registering and duplicating happen through block
 interaction, not a crafting grid, they get their own categories:
@@ -567,13 +644,21 @@ recipes (and back, via recipe-tree lookups on the cards).
 
 ---
 
-## 10. Config & commands
+## 11. Config & commands
 
 **Config** (`config/dynamickeycards-common.toml`):
 - `maxRegistrationsPerReader` (default 128) — per-reader registration cap.
 - `defaultPulseLengthTicks` (default 60 = 3 seconds) — the accept-signal length used by
   a reader that hasn't had its own set. Per-reader signal lengths can be set directly
-  from a reader's link screen (see §8's Create notes).
+  from a reader's link screen (see §9's Create notes).
+- `registerModeRange` (default 32) — how many blocks away whoever turned on register mode can
+  go before it turns off.
+- `sensorMaxReach` (default 2) — how many blocks an advanced sensor's detection range can be
+  extended downward, and outward from the wall for a wall sensor. Up to 16.
+- `sensorMaxSideReach` (default 1) — how many blocks it can be extended to each side. Up to 16.
+  Lowering either value shrinks larger ranges the next time their chunk loads.
+- `allowKeycardDuplication` (default true) — when set to false, the card duplicator refuses to
+  copy keycards. Issuing member and co-manager cards from a manager access card still works.
 
 **Command:**
 - `/dynamickeycards transfer <player>` — while looking at one of your readers, hands
@@ -585,6 +670,13 @@ recipes (and back, via recipe-tree lookups on the cards).
   anyone holding a registered card. Usable on your own readers, and on any reader as an
   operator. **Only an operator can undo it** — with no owner set, nobody counts as the
   owner, so reassigning one with `transfer` needs operator permission.
+- `/dynamickeycards protect` — while looking at a reader, protects it and every device linked
+  to it, now or later. Players who aren't operators can no longer remove them: not by mining,
+  explosions, wrench pickup, a Create contraption, or a Schematicannon, and they stay in place
+  even when the block behind them is gone. Operators can still mine a protected device by
+  breaking it a second time within 3 seconds. Linked readers are protected one by one.
+  Operators only.
+- `/dynamickeycards unprotect` — lifts that protection. Operators only.
 - `/dk`, `/dks` — short aliases for `/dynamickeycards`. All three behave identically; both
   short forms are provided so that a modpack where one is already taken by another mod can
   still use the other.

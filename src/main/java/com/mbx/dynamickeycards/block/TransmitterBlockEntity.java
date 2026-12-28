@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.UUID;
@@ -22,7 +23,8 @@ import java.util.UUID;
  * to pick up. Deliberately a pure, interpretation-free mirror: no tick-to-tick comparison or
  * duration/toggle judgment of its own happens here - see {@link #tick} for why that matters.
  */
-public class TransmitterBlockEntity extends BlockEntity implements SignalSource, WrenchPickupTarget {
+public class TransmitterBlockEntity extends BlockEntity
+        implements SignalSource, WrenchPickupTarget, AddressableDevice {
 
     /**
      * Default for {@link #manualTriggerTicks} - matches vanilla's own stone button
@@ -145,6 +147,16 @@ public class TransmitterBlockEntity extends BlockEntity implements SignalSource,
         tag.putInt("ManualTriggerTicks", manualTriggerTicks);
     }
 
+    /**
+     * Keeps this device's id out of any item made from it - see {@link DeviceRegistry#stripIdentity}.
+     * Everything else it has configured is copied as normal.
+     */
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        DeviceRegistry.stripIdentity(tag);
+    }
+
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
@@ -159,9 +171,10 @@ public class TransmitterBlockEntity extends BlockEntity implements SignalSource,
         if (level instanceof ServerLevel serverLevel) {
             // a transmitter references nothing of its own, so a fresh id is the whole fix; the
             // published strength is reset so the next tick republishes under the new identity
-            deviceId = DeviceRegistry.registerResolvingDuplicate(
+            DeviceRegistry.Registration registration = DeviceRegistry.registerResolvingDuplicate(
                     this, serverLevel, DeviceIndex.get(serverLevel), deviceId,
                     () -> lastPublishedStrength = -1);
+            deviceId = registration.id();
             publishSignalSource(level);
         }
     }

@@ -9,6 +9,7 @@ import com.mbx.dynamickeycards.item.EstateMaintenanceCardItem;
 import com.mbx.dynamickeycards.item.GoldenKeycardItem;
 import com.mbx.dynamickeycards.item.GoldenMaintenanceCardItem;
 import com.mbx.dynamickeycards.item.KeycardItem;
+import com.mbx.dynamickeycards.item.LinkerItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ItemLike;
@@ -46,6 +47,7 @@ public class DKItems {
     public static final DeferredItem<Item> ESTATE_MAINTENANCE_CARD;
     /** Plain crafting material for future device recipes - no behavior of its own yet; recipes to follow in a later update. */
     public static final DeferredItem<Item> DK_CHIP;
+    public static final DeferredItem<Item> LINKER;
 
     static {
         // Everything is shown in the creative tab; the keyed/member results are also obtainable
@@ -75,6 +77,7 @@ public class DKItems {
         // Not added to TAB_ITEMS (see registerNoTab) - shown right after the receiver block
         // instead, see DKCreativeTabs.
         DK_CHIP = registerNoTab("dk_chip", () -> new Item(new Item.Properties()));
+        LINKER = registerNoTab("linker", () -> new LinkerItem(new Item.Properties().stacksTo(1)));
     }
 
     /** Index of this card's color in {@link #COLORS}, or 0 if unrecognized. */

@@ -59,9 +59,9 @@ public class DKBlocks {
     public static final DeferredBlock<Block> CARD_DUPLICATOR = register("card_duplicator", () -> new CardDuplicatorBlock(props()));
 
     public static final DeferredBlock<Block> WALL_SENSOR = register("wall_sensor",
-            () -> new WallSensorBlock(props()), SensorBlockItem::new);
+            () -> new WallSensorBlock(deviceProps()), SensorBlockItem::new);
     public static final DeferredBlock<Block> CEILING_SENSOR = register("ceiling_sensor",
-            () -> new CeilingSensorBlock(props()), SensorBlockItem::new);
+            () -> new CeilingSensorBlock(deviceProps()), SensorBlockItem::new);
 
     /**
      * Pricier, sturdier than the plain sensors (see {@code advancedSensorProps}); the item form
@@ -74,17 +74,17 @@ public class DKBlocks {
             () -> new AdvancedCeilingSensorBlock(advancedSensorProps()), BoundSensorBlockItem::new);
 
     /** No local physical redstone output of its own - see {@code TransmitterBlockEntity}'s own doc - so a plain {@link BlockItem} is enough. */
-    public static final DeferredBlock<Block> TRANSMITTER = register("transmitter", () -> new TransmitterBlock(props()));
+    public static final DeferredBlock<Block> TRANSMITTER = register("transmitter", () -> new TransmitterBlock(deviceProps()));
     /** The item form is a {@link ReceiverBlockItem} instead of a plain {@link BlockItem} so it can be bound to a source before placement. */
     public static final DeferredBlock<Block> RECEIVER = register("receiver",
-            () -> new ReceiverBlock(props()), ReceiverBlockItem::new);
+            () -> new ReceiverBlock(deviceProps()), ReceiverBlockItem::new);
 
     /** Purely an output - the item form is a {@link SirenBlockItem} so it can be bound to a source before placement, but an unbound one still runs off plain redstone. */
     public static final DeferredBlock<Block> SIREN = register("siren",
             () -> new SirenBlock(sirenProps()), SirenBlockItem::new);
 
     private static DeferredBlock<Block> registerReader(String name) {
-        return register(name, () -> new CardReaderBlock(props()), LinkedReaderBlockItem::new);
+        return register(name, () -> new CardReaderBlock(deviceProps()), LinkedReaderBlockItem::new);
     }
 
     private static DeferredBlock<Block> register(String name, java.util.function.Supplier<Block> factory) {
@@ -103,13 +103,24 @@ public class DKBlocks {
     }
 
     /**
+     * {@link #props} for anything {@code /dynamickeycards protect} can cover. {@code forceSolidOn}
+     * is what a vanilla lantern uses: these shapes are small enough that vanilla would otherwise
+     * class them as non-solid, which lets flowing water - or a bucket emptied straight onto one -
+     * wash the device off the wall without any break event being fired. It changes neither the
+     * collision shape nor how the block renders.
+     */
+    private static BlockBehaviour.Properties deviceProps() {
+        return props().forceSolidOn();
+    }
+
+    /**
      * A spinning siren actually lights its surroundings, the way a torch does - without this the
      * lens only looks bright and the light it appears to cast falls on nothing. Tied to
      * {@link SirenBlock#LIT}, which only flips when the siren starts or stops, so the lighting
      * recalculation it triggers happens twice per activation rather than once per animation frame.
      */
     private static BlockBehaviour.Properties sirenProps() {
-        return props().lightLevel(state -> state.getValue(SirenBlock.LIT) ? SIREN_LIT_LIGHT : 0);
+        return deviceProps().lightLevel(state -> state.getValue(SirenBlock.LIT) ? SIREN_LIT_LIGHT : 0);
     }
 
     /**
@@ -126,13 +137,13 @@ public class DKBlocks {
 
     /** Same hardness/resistance as vanilla obsidian; needs the same tool tier as obsidian too. */
     private static BlockBehaviour.Properties obsidianProps() {
-        return BlockBehaviour.Properties.of().noOcclusion().strength(50.0f, 1200.0f)
+        return BlockBehaviour.Properties.of().noOcclusion().forceSolidOn().strength(50.0f, 1200.0f)
                 .sound(SoundType.METAL).requiresCorrectToolForDrops();
     }
 
     /** Sturdier than the plain sensors, matching the pricier recipe - iron tools required. */
     private static BlockBehaviour.Properties advancedSensorProps() {
-        return BlockBehaviour.Properties.of().noOcclusion().strength(2.0f)
+        return BlockBehaviour.Properties.of().noOcclusion().forceSolidOn().strength(2.0f)
                 .sound(SoundType.METAL).requiresCorrectToolForDrops();
     }
 }

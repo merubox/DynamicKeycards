@@ -17,14 +17,17 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -37,7 +40,10 @@ import java.util.UUID;
 /**
  * A motion sensor mounted flush against a ceiling (6x6, max thickness 2), never on a floor or
  * wall. Fully symmetric under horizontal rotation, so unlike {@link WallSensorBlock} it needs
- * no {@code FACING} - only placement (looking up) and support (a sturdy block above) differ.
+ * no facing for its own looks or placement (looking up, with a sturdy block above). Its
+ * detection zone isn't symmetric once edited, though, so it does carry a {@link #FACING}: always
+ * north when placed by hand, never shown, and there purely so that whatever turns the block -
+ * a rotated schematic, a contraption - leaves a record of having done so. {@link #MIRRORED} is the same for a mirrored one.
  * Same level-signal detection as the wall variant, see {@link MotionSensorBlock}, and the same
  * wrench UI/pickup as the reader, see {@link WrenchConfigurableBlock}.
  *
@@ -46,6 +52,8 @@ import java.util.UUID;
  * rows 2-5 - is a thin 1-thick mounting rim flush against the ceiling.
  */
 public class CeilingSensorBlock extends Block implements EntityBlock, MotionSensorBlock, WrenchConfigurableBlock {
+
+    public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
 
     protected static final VoxelShape SHAPE = Shapes.or(
             Block.box(5, 15, 5, 11, 16, 6),    // row 1, all columns
@@ -63,7 +71,10 @@ public class CeilingSensorBlock extends Block implements EntityBlock, MotionSens
 
     public CeilingSensorBlock(BlockBehaviour.Properties settings) {
         super(settings);
-        this.registerDefaultState(this.stateDefinition.any().setValue(PRESENT, false));
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(FACING, Direction.NORTH)
+                .setValue(MIRRORED, false)
+                .setValue(PRESENT, false));
     }
 
     @Override
@@ -73,12 +84,28 @@ public class CeilingSensorBlock extends Block implements EntityBlock, MotionSens
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(PRESENT);
+        builder.add(FACING, MIRRORED, PRESENT);
+    }
+
+    @Override
+    protected BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+    }
+
+    @Override
+    protected BlockState mirror(BlockState state, Mirror mirror) {
+        BlockState turned = state.rotate(mirror.getRotation(state.getValue(FACING)));
+        return mirror == Mirror.NONE ? turned : turned.cycle(MIRRORED);
     }
 
     @Override
     public Direction openDirection(BlockState state) {
         return Direction.DOWN;
+    }
+
+    @Override
+    public Direction zoneFacing(BlockState state) {
+        return state.getValue(FACING);
     }
 
     @Nullable
@@ -123,7 +150,7 @@ public class CeilingSensorBlock extends Block implements EntityBlock, MotionSens
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                       LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (direction == Direction.UP && !state.canSurvive(level, pos)) {
-            return Blocks.AIR.defaultBlockState();
+            return DeviceProtection.onSupportLost(state, level, pos);
         }
         return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }

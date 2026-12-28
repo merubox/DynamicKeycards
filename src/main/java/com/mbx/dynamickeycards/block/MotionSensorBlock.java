@@ -37,8 +37,23 @@ public interface MotionSensorBlock {
 
     BooleanProperty PRESENT = BooleanProperty.create("present");
 
+    /**
+     * Whether the sensor has been through an odd number of mirrorings. Never shown and always
+     * false when placed by hand - it is there so a detection zone lopsided to one side can follow
+     * a mirrored schematic, which a facing alone can't tell apart from a turned one.
+     */
+    BooleanProperty MIRRORED = BooleanProperty.create("mirrored");
+
     /** Direction pointing away from this sensor's mounting surface, into open space. */
     Direction openDirection(BlockState state);
+
+    /**
+     * Which way round the detection zone lies - what turns when a schematic or contraption turns
+     * the sensor, so its saved zone can be turned to match (see {@link RangeBox#turned}).
+     */
+    default Direction zoneFacing(BlockState state) {
+        return openDirection(state);
+    }
 
     default BlockEntity newMotionSensorBlockEntity(BlockPos pos, BlockState state) {
         return new MotionSensorBlockEntity(pos, state);
@@ -97,7 +112,7 @@ public interface MotionSensorBlock {
         if (!(level.getBlockEntity(pos) instanceof AdvancedSensorBlockEntity target)) {
             return null;
         }
-        if (target.getBoundReader() != null || target.getBoundSensor() != null) {
+        if (target.isLinked()) {
             if (!level.isClientSide) {
                 player.displayClientMessage(
                         Component.translatable("dynamickeycards.link_device.already_bound").withStyle(ChatFormatting.RED), true);
@@ -219,7 +234,9 @@ public interface MotionSensorBlock {
 
     /** Whether {@code sensor} is currently allowed to have its range edited - see {@link #tryRangeEditInteraction}. */
     static boolean canEditRange(Level level, MotionSensorBlockEntity sensor) {
-        if (!(sensor instanceof AdvancedSensorBlockEntity advanced) || advanced.getBoundReader() == null) {
+        // a severed link has no reader whose owner could be asked, so nothing is being protected
+        if (!(sensor instanceof AdvancedSensorBlockEntity advanced) || advanced.getBoundReader() == null
+                || SeveredLink.is(advanced.getBoundReader())) {
             return true;
         }
         if (!(level instanceof ServerLevel serverLevel)) {

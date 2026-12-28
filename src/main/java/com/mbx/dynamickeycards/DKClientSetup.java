@@ -4,12 +4,19 @@ import com.mbx.dynamickeycards.client.KeycardNecklaceLayer;
 import com.mbx.dynamickeycards.client.SirenRenderer;
 import com.mbx.dynamickeycards.compat.accessories.AccessoriesAvailability;
 import com.mbx.dynamickeycards.compat.curios.CuriosAvailability;
+import com.mbx.dynamickeycards.item.LinkerItem;
 import com.mbx.dynamickeycards.menu.LinkDeviceScreen;
 import com.mbx.dynamickeycards.menu.ReceiverScreen;
 import com.mbx.dynamickeycards.menu.SirenScreen;
 import com.mbx.dynamickeycards.menu.TransmitterScreen;
 import com.mbx.dynamickeycards.registry.DKBlockEntities;
+import com.mbx.dynamickeycards.registry.DKItems;
 import com.mbx.dynamickeycards.registry.DKMenuTypes;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -62,11 +69,19 @@ public class DKClientSetup {
     @SubscribeEvent
     static void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
+            ItemProperties.register(DKItems.LINKER.get(), ResourceLocation.fromNamespaceAndPath(DynamicKeycards.MOD_ID, "light"),
+                    (stack, level, holder, seed) -> linkerLight(stack));
             registerWornCardRenderers(CuriosAvailability.isLoaded(),
                     "com.mbx.dynamickeycards.compat.curios.CuriosClientSetup", "Curios");
             registerWornCardRenderers(AccessoriesAvailability.isLoaded(),
                     "com.mbx.dynamickeycards.compat.accessories.AccessoriesClientSetup", "Accessories");
         });
+    }
+
+    /** Reads the clock itself: an item drawn in a screen isn't always handed the level. */
+    private static float linkerLight(ItemStack stack) {
+        ClientLevel level = Minecraft.getInstance().level;
+        return level == null ? 0 : LinkerItem.light(stack, level.getGameTime()).ordinal();
     }
 
     /** Named by string, not referenced: touching the class links it, and its body names that mod's types. */

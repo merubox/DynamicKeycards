@@ -38,21 +38,6 @@ public class DeviceIndex extends SavedData {
     private final Map<UUID, BlockPos> positions = new HashMap<>();
     private final Map<UUID, Integer> signals = new HashMap<>();
     /**
-     * {@code old id -> new id}, recorded whenever a device turns out to collide with one that
-     * already exists elsewhere (see {@link #isDuplicate}/{@link #recordSuperseded}) - almost always
-     * a Create schematic print duplicating a captured device's saved NBT onto a new copy while the
-     * original still stands. Persisted (a stale reference baked into some *other* device's own
-     * saved NBT - {@code linkedReaderIds}, {@code boundReader}, {@code boundSource}, ... - needs to
-     * keep resolving correctly across restarts too, not just until the next reload) and consulted
-     * by every id lookup (see {@link #resolve}), so a reference to a superseded id transparently
-     * follows the chain to whatever it became - without this, every cross-reference into a
-     * schematic-duplicated device would need to be found and rewritten individually, and any of
-     * them captured from *outside* the print (not itself superseded) would need to be told apart
-     * from the ones that need remapping; resolving lazily at lookup time sidesteps both problems -
-     * an unaffected reference simply has no entry here and resolves to itself, unchanged.
-     */
-    private final Map<UUID, UUID> supersededBy = new HashMap<>();
-    /**
      * Not persisted - purely a runtime index, rebuilt as each {@code ReceiverBlockEntity}
      * re-registers itself (see {@link #registerReceiver}), same self-healing pattern as
      * {@link #positions} itself. Lets {@link #updateSignal} push a change straight to whichever
@@ -104,97 +89,62 @@ public class DeviceIndex extends SavedData {
         notifyReceivers(id, level);
     }
 
-    /** Resolves {@code id} through {@link #supersededBy} to whatever it ultimately became - see that field's own doc. Cycle-safe (there's no legitimate way for a chain to loop, but a corrupt save shouldn't be able to hang this). */
-    private UUID resolve(UUID id) {
-        UUID current = id;
-        Set<UUID> seen = null;
-        while (true) {
-            UUID next = supersededBy.get(current);
-            if (next == null) {
-                return current;
-            }
-            if (seen == null) {
-                seen = new HashSet<>();
-            }
-            if (!seen.add(current)) {
-                return current;
-            }
-            current = next;
-        }
-    }
-
     @Nullable
     public BlockPos getPosition(UUID id) {
-        return positions.get(resolve(id));
+        return positions.get(id);
+    }
+
+    /** Every known device, for the rare question that isn't about one in particular - see {@link LinkLines}. */
+    Map<UUID, BlockPos> copyPositions() {
+        return Map.copyOf(positions);
     }
 
     /**
      * Whether {@code id} genuinely collides with a device that already exists somewhere else -
      * called from a device's own {@code loadAdditional} (only ever reached with a non-null
-     * {@code level} when NBT is being pasted onto an already-placed block, e.g. a Create schematic
-     * print - see each {@code resolveDuplicateIdentity} override's own doc for why {@code loadAdditional}
-     * specifically, not {@code onLoad}). A stale record pointing elsewhere is NOT by itself proof of
-     * a duplicate: a genuine Create contraption move leaves exactly this kind of stale entry behind
-     * too (the original position's block is truly gone, picked up into the contraption, not merely
-     * unregistered) - so this only reports a collision if a block entity still actually exists at
-     * that other position right now. If that position's chunk isn't currently loaded, this can't
-     * tell the two apart without force-loading it, and defaults to "not a duplicate" - the safer
-     * direction to be wrong in, since wrongly treating a real move as a duplicate would sever a
-     * link that was never actually broken, while missing a real duplicate merely leaves this one
-     * pre-existing edge case unhandled. Deliberately checks {@code id} as given, not resolved - the
-     * raw captured id is exactly what a fresh, not-yet-registered instance needs checked against.
+     * {@code level} when NBT is being pasted onto an already-placed block - see
+     * {@link DeviceRegistry#registerResolvingDuplicate} for what happens next).
+     *
+     * <p>A record pointing elsewhere is not by itself proof of a duplicate: a Create contraption
+     * leaves exactly this kind of stale entry behind when it carries a device off. So this looks at
+     * what is standing there now, and only the same id counts. "Some device is there" is not
+     * enough - two devices side by side on a contraption that moves by one block land on each
+     * other's old positions, and would each be mistaken for a copy and lose their links.
+     *
+     * <p>Loads the recorded position's chunk if it isn't loaded. Guessing "not a duplicate" instead
+     * would hand the original's id to a copy pasted far away from it, and with it every sensor and
+     * receiver bound to the original. It costs one chunk load, once per pasted device, and only for
+     * a device whose recorded position isn't its own.
      */
     public boolean isDuplicate(ServerLevel level, UUID id, BlockPos atPos) {
         BlockPos known = positions.get(id);
-        if (known == null || known.equals(atPos)) {
-            return false;
-        }
-        return level.hasChunk(known.getX() >> 4, known.getZ() >> 4) && level.getBlockEntity(known) != null;
-    }
-
-    /**
-     * Records that {@code oldId} was just superseded by {@code newId} - called once, right after
-     * {@link #isDuplicate} confirms a collision and the colliding instance mints itself a fresh id.
-     * Any existing receivers still registered under {@code oldId} (see {@link #registerReceiver})
-     * move over to {@code newId} immediately; anything that only references {@code oldId} from its
-     * own saved NBT (a linked reader's own id set, a bound sensor/source field, ...) picks up the
-     * new mapping the next time it's actually looked up, via {@link #resolve} - see {@link #supersededBy}'s
-     * own doc for why that's enough without rewriting those references directly.
-     */
-    public void recordSuperseded(UUID oldId, UUID newId) {
-        supersededBy.put(oldId, newId);
-        Set<ReceiverBlockEntity> receivers = receiversBySource.remove(oldId);
-        if (receivers != null && !receivers.isEmpty()) {
-            receiversBySource.computeIfAbsent(newId, k -> new HashSet<>()).addAll(receivers);
-        }
-        setDirty();
+        return known != null && !known.equals(atPos)
+                && level.getBlockEntity(known) instanceof AddressableDevice device
+                && device.getDeviceId().equals(id);
     }
 
     /** 0 for an id that was never registered, was removed, or has never reported a value yet. */
     public int getSignal(UUID id) {
-        return signals.getOrDefault(resolve(id), 0);
+        return signals.getOrDefault(id, 0);
     }
 
     /**
      * Called from a receiver's own {@code onLoad}/{@code setBoundSource} - every reload and every
-     * (re)bind re-registers (self-healing, same reasoning as {@link #register}). Resolves
-     * {@code sourceId} first, so it doesn't matter whether this runs before or after the bound
-     * source's own {@link #recordSuperseded} call - either order lands in the same bucket.
+     * (re)bind re-registers (self-healing, same reasoning as {@link #register}).
      */
     public void registerReceiver(UUID sourceId, ReceiverBlockEntity receiver) {
-        receiversBySource.computeIfAbsent(resolve(sourceId), k -> new HashSet<>()).add(receiver);
+        receiversBySource.computeIfAbsent(sourceId, k -> new HashSet<>()).add(receiver);
     }
 
-    /** Called from a receiver's own {@code setBoundSource} (rebinding away from {@code sourceId}) or {@code onRemove}. */
+    /** Called from a receiver's own {@code setBoundSource} (rebinding away from {@code sourceId}) or {@code setRemoved}. */
     public void unregisterReceiver(UUID sourceId, ReceiverBlockEntity receiver) {
-        UUID resolved = resolve(sourceId);
-        Set<ReceiverBlockEntity> receivers = receiversBySource.get(resolved);
+        Set<ReceiverBlockEntity> receivers = receiversBySource.get(sourceId);
         if (receivers == null) {
             return;
         }
         receivers.remove(receiver);
         if (receivers.isEmpty()) {
-            receiversBySource.remove(resolved);
+            receiversBySource.remove(sourceId);
         }
     }
 
@@ -230,14 +180,6 @@ public class DeviceIndex extends SavedData {
             entries.add(entryTag);
         }
         tag.put("Devices", entries);
-        ListTag superseded = new ListTag();
-        for (Map.Entry<UUID, UUID> entry : supersededBy.entrySet()) {
-            CompoundTag entryTag = new CompoundTag();
-            entryTag.putUUID("Old", entry.getKey());
-            entryTag.putUUID("New", entry.getValue());
-            superseded.add(entryTag);
-        }
-        tag.put("Superseded", superseded);
         return tag;
     }
 
@@ -251,11 +193,6 @@ public class DeviceIndex extends SavedData {
             NbtUtils.readBlockPos(entryTag, "Pos").ifPresent(pos -> index.positions.put(id, pos));
             if (entryTag.contains("Signal")) {
                 index.signals.put(id, entryTag.getInt("Signal"));
-            }
-        }
-        for (Tag entry : tag.getList("Superseded", Tag.TAG_COMPOUND)) {
-            if (entry instanceof CompoundTag entryTag && entryTag.hasUUID("Old") && entryTag.hasUUID("New")) {
-                index.supersededBy.put(entryTag.getUUID("Old"), entryTag.getUUID("New"));
             }
         }
         return index;

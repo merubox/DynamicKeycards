@@ -3,6 +3,7 @@ package com.mbx.dynamickeycards.block;
 import com.mbx.dynamickeycards.registry.DKBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -28,11 +29,11 @@ import java.util.UUID;
  * registering for the index's immediate push. That push exists so a receiver's redstone output
  * changes on the very tick its source does, which matters for wiring; a light that spins for
  * seconds at a time can't show one tick of latency, and staying out of the index keeps
- * {@code DeviceIndex} typed to receivers alone. It has no device id of its own for the same
- * reason: nothing ever binds <em>to</em> a siren, and it publishes nothing, so it never needs an
- * identity in the index.
+ * {@code DeviceIndex} typed to receivers alone. Nothing ever binds <em>to</em> a siren and it
+ * publishes nothing; it has a device id only so that a copy of one can be recognised as a copy
+ * (see {@link DeviceRegistry#registerResolvingDuplicate}) and let go of the original's reader.
  */
-public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget {
+public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget, AddressableDevice {
 
     /** One full turn is 8 animation frames. */
     public static final int FRAMES_PER_TURN = 8;
@@ -56,9 +57,34 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
      */
     private static final int REST_FRAME = 6;
 
+    private UUID deviceId = UUID.randomUUID();
+    /**
+     * Set when the save held no id, i.e. a siren from before 0.2.0: the one minted in its place has
+     * to be written back, or the next load would mint another and leave this one in the index.
+     */
+    private boolean mintedOnLoad;
+
+    /**
+     * The card reader this siren listens to, if that is what it was bound to. Kept apart from
+     * {@link #boundSourceId} the way an advanced sensor keeps its reader and sensor bindings
+     * apart, and for the same reason: only a reader has an accept and a refusal to choose
+     * between, and the config screen has to know which it is without going and looking at the far
+     * end - which it cannot do for a reader in an unloaded chunk. At most one of the two is set.
+     */
+    @Nullable
+    private UUID boundReaderId;
+    /** Anything else this siren listens to - a transmitter or an advanced sensor. */
     @Nullable
     private UUID boundSourceId;
+    /**
+     * A binding read out of a save written before the two fields above were split, when every
+     * source went into one. Classified on the first tick the source resolves, then dropped - see
+     * {@link #classifyLegacyBinding}. Mirrors {@code AdvancedSensorBlockEntity#resolveLegacyBinding}.
+     */
+    @Nullable
+    private UUID legacyBoundSourceId;
     private SirenMode mode = SirenMode.MUTE;
+    private SirenTrigger trigger = SirenTrigger.APPROVE;
     private int rotationPeriodTicks = MIN_ROTATION_TICKS;
     private int releaseDelayTicks;
 
@@ -90,14 +116,55 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
         super(DKBlockEntities.SIREN.get(), pos, state);
     }
 
+    @Override
+    public UUID getDeviceId() {
+        return deviceId;
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (DeviceRegistry.registerOnLoad(this, deviceId) != null && mintedOnLoad) {
+            mintedOnLoad = false;
+            this.setChanged();
+        }
+    }
+
+    /** The card reader this siren listens to, or {@code null} - see {@link #boundReaderId}. */
+    @Nullable
+    public UUID getBoundReader() {
+        return boundReaderId;
+    }
+
     @Nullable
     public UUID getBoundSource() {
         return boundSourceId;
     }
 
-    public void setBoundSource(@Nullable UUID sourceId) {
-        this.boundSourceId = sourceId;
-        this.syncToClient();
+    /**
+     * Whatever this siren is listening to, whichever field holds it - including one still waiting
+     * to be classified, which is the only thing that gets it looked at and therefore classified.
+     */
+    @Nullable
+    UUID boundDeviceId() {
+        if (boundReaderId != null) {
+            return boundReaderId;
+        }
+        return boundSourceId != null ? boundSourceId : legacyBoundSourceId;
+    }
+
+    /**
+     * Files a binding into the field it belongs in.
+     *
+     * @param isReader whether {@code sourceId} is a card reader, or {@code null} for a binding
+     *                 made before that was recorded - held over until the source can be looked at
+     *                 (see {@link #classifyLegacyBinding}) rather than guessed at now.
+     */
+    public void bindSource(@Nullable UUID sourceId, @Nullable Boolean isReader) {
+        boundReaderId = Boolean.TRUE.equals(isReader) ? sourceId : null;
+        boundSourceId = Boolean.FALSE.equals(isReader) ? sourceId : null;
+        legacyBoundSourceId = isReader == null ? sourceId : null;
+        syncToClient();
     }
 
     public SirenMode getMode() {
@@ -106,6 +173,15 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
 
     public void setMode(SirenMode mode) {
         this.mode = mode;
+        this.syncToClient();
+    }
+
+    public SirenTrigger getTrigger() {
+        return trigger;
+    }
+
+    public void setTrigger(SirenTrigger trigger) {
+        this.trigger = trigger;
         this.syncToClient();
     }
 
@@ -195,8 +271,7 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
         if (!(level instanceof ServerLevel serverLevel)) {
             return false;
         }
-        boolean live = level.getBestNeighborSignal(pos) > 0
-                || (be.boundSourceId != null && DeviceIndex.get(serverLevel).getSignal(be.boundSourceId) > 0);
+        boolean live = level.getBestNeighborSignal(pos) > 0 || be.boundSourceLive(serverLevel);
         long now = level.getGameTime();
         boolean changed = be.updateSpin(live, now);
         if (be.spinning && be.mode.audible()) {
@@ -204,6 +279,48 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
             SirenTone.play(serverLevel, pos, be.mode, now - be.spinStartGameTime);
         }
         return changed;
+    }
+
+    /**
+     * Whether the device this siren is bound to is signalling right now.
+     *
+     * <p>Read off that device rather than out of {@link DeviceIndex}: the index carries the raw
+     * momentary value the wireless system runs on, which for a reader being driven by a bound
+     * sensor is the <em>sensor's</em> detection - so a siren following it cut out the instant
+     * someone stepped out of range, while the reader's own accept signal, and the door on it, ran
+     * on. A siren mirrors what its source is doing, not what its source is broadcasting; see
+     * {@link SignalSource#getMirroredSignalStrength}.
+     *
+     * <p>A source in an unloaded chunk reports nothing, rather than leaving whatever it last
+     * published standing indefinitely.
+     */
+    private boolean boundSourceLive(ServerLevel level) {
+        UUID sourceId = boundDeviceId();
+        if (sourceId == null) {
+            return false;
+        }
+        BlockPos sourcePos = DeviceIndex.get(level).getPosition(sourceId);
+        if (sourcePos == null || !level.hasChunkAt(sourcePos)
+                || !(level.getBlockEntity(sourcePos) instanceof SignalSource source)) {
+            return false;
+        }
+        classifyLegacyBinding(source);
+        return (trigger == SirenTrigger.DENY
+                ? source.getRejectedSignalStrength()
+                : source.getMirroredSignalStrength()) > 0;
+    }
+
+    /**
+     * Files a pre-split binding into whichever of the two fields it belongs in, the first time the
+     * source is actually there to look at. Only ever runs for a siren placed before the split; a
+     * siren placed since is filed at placement, from what the item recorded while the source was
+     * in hand.
+     */
+    private void classifyLegacyBinding(SignalSource source) {
+        if (legacyBoundSourceId == null) {
+            return;
+        }
+        bindSource(legacyBoundSourceId, source instanceof CardReaderBlockEntity);
     }
 
     /** @return whether {@link #spinning} changed, so {@link #tick} knows whether to update the block. */
@@ -262,10 +379,19 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
-        if (boundSourceId != null) {
-            tag.putUUID("BoundSource", boundSourceId);
+        DeviceRegistry.save(tag, deviceId);
+        if (boundReaderId != null) {
+            tag.putUUID("BoundReader", boundReaderId);
+        }
+        // a legacy id that hasn't been classified yet goes back out the way it came in, so it is
+        // still there to classify next time rather than being dropped by an early save
+        UUID unclassified = boundSourceId != null ? boundSourceId : legacyBoundSourceId;
+        if (unclassified != null) {
+            tag.putUUID("BoundSource", unclassified);
+            tag.putBoolean("SourceClassified", boundSourceId != null);
         }
         tag.putString("Mode", mode.name());
+        tag.putString("Trigger", trigger.name());
         tag.putInt("RotationPeriod", rotationPeriodTicks);
         tag.putInt("ReleaseDelay", releaseDelayTicks);
         tag.putBoolean("Spinning", spinning);
@@ -273,11 +399,40 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
         tag.putInt("Frame", frameOffset);
     }
 
+    /**
+     * Keeps this device's id and links out of any item made from it - see
+     * {@link DeviceRegistry#stripIdentity} and {@link SeveredLink}.
+     */
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        DeviceRegistry.stripIdentity(tag);
+        SeveredLink.severTag(tag, "BoundReader");
+        tag.remove("BoundSource");
+        tag.remove("SourceClassified");
+        tag.remove("Spinning");
+        tag.remove("SpinStart");
+    }
+
+    /** Keeps a spent link target off items cloned from this - see {@link DeviceRegistry#stripBindingComponents}. */
+    @Override
+    protected void collectImplicitComponents(DataComponentMap.Builder components) {
+        super.collectImplicitComponents(components);
+        DeviceRegistry.stripBindingComponents(components);
+    }
+
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        boundSourceId = tag.hasUUID("BoundSource") ? tag.getUUID("BoundSource") : null;
+        mintedOnLoad = !DeviceRegistry.hasIdentity(tag);
+        deviceId = DeviceRegistry.load(tag);
+        boundReaderId = tag.hasUUID("BoundReader") ? tag.getUUID("BoundReader") : null;
+        UUID source = tag.hasUUID("BoundSource") ? tag.getUUID("BoundSource") : null;
+        boolean classified = tag.getBoolean("SourceClassified");
+        boundSourceId = classified ? source : null;
+        legacyBoundSourceId = classified ? null : source;
         mode = SirenMode.byName(tag.getString("Mode"));
+        trigger = SirenTrigger.byName(tag.getString("Trigger"));
         rotationPeriodTicks = snapRotationPeriod(
                 tag.contains("RotationPeriod") ? tag.getInt("RotationPeriod") : MIN_ROTATION_TICKS);
         releaseDelayTicks = Math.max(0, tag.getInt("ReleaseDelay"));
@@ -285,6 +440,19 @@ public class SirenBlockEntity extends BlockEntity implements WrenchPickupTarget 
         spinStartGameTime = tag.contains("SpinStart") ? tag.getLong("SpinStart") : -1;
         frameOffset = Math.floorMod(
                 tag.contains("Frame") ? tag.getInt("Frame") : REST_FRAME, FRAMES_PER_TURN);
+        // non-null only while NBT is being pasted onto an already-placed block, see
+        // DeviceRegistry#registerResolvingDuplicate
+        if (level instanceof ServerLevel serverLevel) {
+            DeviceRegistry.Registration registration = DeviceRegistry.registerResolvingDuplicate(
+                    this, serverLevel, DeviceIndex.get(serverLevel), deviceId, null);
+            deviceId = registration.id();
+            if (registration.isCopy()) {
+                boundReaderId = SeveredLink.sever(boundReaderId);
+                // any other source leaves nothing behind on the config screen to preserve
+                boundSourceId = null;
+                legacyBoundSourceId = null;
+            }
+        }
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.mbx.dynamickeycards.block;
 import com.mbx.dynamickeycards.registry.DKBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -21,7 +22,8 @@ import java.util.UUID;
  * mirrors its cached {@link DeviceIndex} value into a genuine physical redstone output (0-15,
  * vanilla-compatible) - see {@link #tick} for the two modes.
  */
-public class ReceiverBlockEntity extends BlockEntity implements WrenchPickupTarget {
+public class ReceiverBlockEntity extends BlockEntity
+        implements WrenchPickupTarget, AddressableDevice {
 
 
     private UUID deviceId = UUID.randomUUID();
@@ -65,6 +67,10 @@ public class ReceiverBlockEntity extends BlockEntity implements WrenchPickupTarg
             }
         }
         this.boundSourceId = sourceId;
+        if (sourceId == null) {
+            // whatever a source last left toggle mode at goes with that source
+            this.toggledOn = false;
+        }
         // a rebind (or unbind) must not compare against whatever the old source last reported -
         // see #tick for why a wrong "previous" value here could cause a spurious toggle flip
         this.initializedLastCached = false;
@@ -178,7 +184,8 @@ public class ReceiverBlockEntity extends BlockEntity implements WrenchPickupTarg
      * value change at all.
      */
     void onSourceSignalChanged(ServerLevel level) {
-        if (this.level == level && getBlockState().getBlock() instanceof ReceiverBlock receiverBlock) {
+        // removed: by another receiver reacting to this same change, just before its turn came
+        if (this.level == level && !isRemoved() && getBlockState().getBlock() instanceof ReceiverBlock receiverBlock) {
             receiverBlock.onReceiverUpdated(level, worldPosition, getBlockState(), this);
         }
     }
@@ -214,6 +221,23 @@ public class ReceiverBlockEntity extends BlockEntity implements WrenchPickupTarg
         }
     }
 
+    /**
+     * However this object's time ends - broken, unloaded with its chunk, carried off by a
+     * contraption - its source must not go on calling it. It would answer by writing its own block
+     * state into the level, over whatever stands there by then.
+     */
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        stopListening();
+    }
+
+    private void stopListening() {
+        if (boundSourceId != null && level instanceof ServerLevel serverLevel) {
+            DeviceIndex.get(serverLevel).unregisterReceiver(boundSourceId, this);
+        }
+    }
+
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
@@ -226,10 +250,32 @@ public class ReceiverBlockEntity extends BlockEntity implements WrenchPickupTarg
         tag.putBoolean("ToggledOn", toggledOn);
     }
 
+    /**
+     * Keeps this device's id out of any item made from it - see {@link DeviceRegistry#stripIdentity}.
+     * Everything else it has configured is copied as normal.
+     */
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        DeviceRegistry.stripIdentity(tag);
+        tag.remove("BoundSource");
+        // whatever a source last left toggle mode at goes with that source
+        tag.remove("ToggledOn");
+    }
+
+    /** Keeps a spent link target off items cloned from this - see {@link DeviceRegistry#stripBindingComponents}. */
+    @Override
+    protected void collectImplicitComponents(DataComponentMap.Builder components) {
+        super.collectImplicitComponents(components);
+        DeviceRegistry.stripBindingComponents(components);
+    }
+
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         deviceId = DeviceRegistry.load(tag);
+        // still the old one's, when this is pasted onto a receiver that was already listening
+        stopListening();
         boundSourceId = tag.hasUUID("BoundSource") ? tag.getUUID("BoundSource") : null;
         mode = ReceiverMode.byName(tag.getString("Mode"));
         releaseDelayTicks = tag.getInt("ReleaseDelayTicks");
@@ -242,10 +288,16 @@ public class ReceiverBlockEntity extends BlockEntity implements WrenchPickupTarg
         // registerReceiver call above could easily have been skipped entirely.
         if (level instanceof ServerLevel serverLevel) {
             DeviceIndex index = DeviceIndex.get(serverLevel);
-            // boundSourceId is left untouched on a supersede, and the cached source value is
-            // dropped since it belonged to the old identity
-            deviceId = DeviceRegistry.registerResolvingDuplicate(
+            // the cached source value is dropped on a copy since it belonged to the old identity
+            DeviceRegistry.Registration registration = DeviceRegistry.registerResolvingDuplicate(
                     this, serverLevel, index, deviceId, () -> initializedLastCached = false);
+            deviceId = registration.id();
+            if (registration.isCopy()) {
+                // a copy does not inherit what the original was listening to - being pasted next to
+                // someone's transmitter is not the same as being bound to it
+                boundSourceId = null;
+                toggledOn = false;
+            }
             if (boundSourceId != null) {
                 index.registerReceiver(boundSourceId, this);
             }

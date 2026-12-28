@@ -45,14 +45,22 @@ On top of that:
   configurable release delay. The advanced tier can bind to a reader (hold it,
   right-click the reader) and trigger that reader remotely for anyone nearby
   carrying a registered card — its own signal still fires too. It can also bind to
-  another sensor instead (one-directional onto a plain one, mutual between two
-  advanced ones), and can be dyed to match your build, reset with a gold nugget.
+  another advanced sensor instead, each driving the other, and can be dyed to match
+  your build, reset with a gold nugget.
 - **Devices can link to each other** — hold an unplaced reader (or a sensor set to
   bind) and right-click a reader in register mode to connect them. A reader can be
   linked to more than one other, and the whole connected group accepts a card the
   moment it's registered anywhere in it; everything else about each device stays
   fully independent. Links are stored by device identity, not coordinates, so they
-  survive being moved, rebuilt, or copied with a Create schematic.
+  survive being moved.
+- **Linker** — links and unlinks devices that are already placed. Right-click two devices
+  in either order, or start with a reader and link a whole room to it in one go. While
+  you hold it, lines show what is linked to what.
+- **Copies keep their setup** — a device copied with a Create schematic or creative pick
+  block brings its registered cards and settings along, ready to be linked where it
+  lands.
+- **Protection** — `/dynamickeycards protect` keeps everyone but operators from removing a
+  reader and the devices linked to it.
 - **Transmitter & Receiver** — wireless redstone. A receiver binds to a reader, an
   advanced sensor, or a transmitter and reproduces that source's signal at its own
   location, at any distance; it can mirror the source live (with an optional release
@@ -62,7 +70,8 @@ On top of that:
   transmitter, or advanced sensor. It turns while its input is live and keeps turning
   for a release delay after; the turn speed and that delay are both adjustable, and
   it lights the ground around it. Three modes: silent, a flat mechanical tone, or a
-  wailing alarm that carries twice as far.
+  wailing alarm that carries twice as far. Bound to a reader, it can go off on accepted
+  cards or on refused ones.
 - **Cards can be worn** — with Curios or Accessories installed, any card goes in the
   necklace slot and is drawn on your chest. Right-click a reader empty-handed and the
   card you have on passes for you.
@@ -75,9 +84,9 @@ On top of that:
 | Mod | What you get |
 |---|---|
 | **EMI** | The machine processes as recipe categories: Card Registering (blank/keycard → keycard, per color) and Card Duplicating (fork / issue member / co-manager, per color), shown as a left-to-right process with the machine as a hoverable catalyst. |
-| **Jade** | Readers show their owner and register-mode state; duplicators show whether a copy is pending. |
+| **Jade** | Readers show their owner and register-mode state; duplicators show whether a copy is pending; protected devices say so. |
 | **Curios / Accessories** | Cards go in the necklace slot and are drawn on your chest; a card worn there passes a reader on an empty-handed right-click, so you never have to hold it. |
-| **Create** | Standing + wrench right-click on a reader or sensor opens its link screen: two frequency slots let its accept signal transmit wirelessly over a Redstone Link network, **Simultaneous Mode** sends it both wirelessly and over physical redstone at once, and a number display lets you dial in the signal length (holding right-click on it opens a tick/second/minute adjustment scale). Sneak + wrench picks the device up straight into your inventory. |
+| **Create** | Standing + wrench right-click on a reader or sensor opens its link screen: two frequency slots let its accept signal transmit wirelessly over a Redstone Link network, **Simultaneous Mode** sends it both wirelessly and over physical redstone at once, and a number display lets you dial in the signal length (holding right-click on it opens a tick/second/minute adjustment scale). Sneak + wrench picks the device up straight into your inventory. Schematics carry a device's registered cards and settings. |
 
 Localized in **7 languages**: English, 한국어, 日本語, Deutsch, Español, Nederlands, 中文(简体).
 
@@ -110,6 +119,7 @@ Localized in **7 languages**: English, 한국어, 日本語, Deutsch, Español, 
 | 0.1.7 | Readers can link to more than one other reader, linking requires register mode, link cleanup on break, interruptible register mode, customizable detection range for advanced sensors |
 | 0.1.8 | Transmitter & Receiver, maintenance cards, DK chip, device links stored by identity so they survive schematics and moves, mode-name overhaul |
 | 0.1.9 | Siren, wearable cards (Curios / Accessories necklace slot) |
+| 0.2.0 | Linker with link lines, reader protection command, Create schematics carry cards and settings |
 
 ## Requirements
 

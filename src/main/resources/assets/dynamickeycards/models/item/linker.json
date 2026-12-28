@@ -1,0 +1,26 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "dynamickeycards:item/linker"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "dynamickeycards:light": 1
+      },
+      "model": "dynamickeycards:item/linker_waiting"
+    },
+    {
+      "predicate": {
+        "dynamickeycards:light": 2
+      },
+      "model": "dynamickeycards:item/linker_linked"
+    },
+    {
+      "predicate": {
+        "dynamickeycards:light": 3
+      },
+      "model": "dynamickeycards:item/linker_refused"
+    }
+  ]
+}

@@ -40,6 +40,10 @@ class ModeButton extends AbstractButton {
     static final int ICON_CAUTION = 144;
     /** The siren's full-alarm tier. */
     static final int ICON_EMERGENCY = 160;
+    /** The siren running on a reader's accept signal - an open padlock. */
+    static final int ICON_APPROVE = 176;
+    /** The siren running on a reader turning a card away - a closed padlock. */
+    static final int ICON_DENY = 192;
 
     private static final ResourceLocation WIDGETS =
             ResourceLocation.fromNamespaceAndPath(DynamicKeycards.MOD_ID, "textures/gui/broadcast_widgets.png");
@@ -49,7 +53,7 @@ class ModeButton extends AbstractButton {
     private static final int SIZE = 18;
     /** Widths of the two sheets, needed by {@code blit}'s explicit-size form. */
     private static final int WIDGETS_SHEET_WIDTH = 72;
-    private static final int ICONS_SHEET_WIDTH = 176;
+    private static final int ICONS_SHEET_WIDTH = 208;
     /** u offsets of {@link #WIDGETS}' four states. */
     private static final int STATE_PLAIN = 0;
     private static final int STATE_HOVER = 18;

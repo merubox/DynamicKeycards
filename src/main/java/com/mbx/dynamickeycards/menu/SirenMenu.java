@@ -2,6 +2,7 @@ package com.mbx.dynamickeycards.menu;
 
 import com.mbx.dynamickeycards.block.SirenBlockEntity;
 import com.mbx.dynamickeycards.block.SirenMode;
+import com.mbx.dynamickeycards.block.SirenTrigger;
 import com.mbx.dynamickeycards.registry.DKMenuTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -23,13 +24,19 @@ public class SirenMenu extends AbstractDeviceModeMenu<SirenBlockEntity> {
         super(DKMenuTypes.SIREN.get(), containerId, playerInventory, device);
     }
 
-    /** Order must match {@code SirenScreen#modes()} - see {@link AbstractDeviceModeMenu}'s class doc. */
+    /**
+     * Order must match {@code SirenScreen#modes()} - see {@link AbstractDeviceModeMenu}'s class
+     * doc. Two separate choices share the numbering: the three sound tiers, then which of a
+     * reader's two answers the siren runs on.
+     */
     @Override
     protected List<Runnable> modeSetters() {
         return List.of(
                 () -> getDevice().setMode(SirenMode.MUTE),
                 () -> getDevice().setMode(SirenMode.CAUTION),
-                () -> getDevice().setMode(SirenMode.EMERGENCY));
+                () -> getDevice().setMode(SirenMode.EMERGENCY),
+                () -> getDevice().setTrigger(SirenTrigger.APPROVE),
+                () -> getDevice().setTrigger(SirenTrigger.DENY));
     }
 
     /** Turn speed first, then release delay - the order the two boxes are stacked in on the screen. */

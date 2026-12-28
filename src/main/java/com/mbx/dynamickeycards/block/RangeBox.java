@@ -1,5 +1,6 @@
 package com.mbx.dynamickeycards.block;
 
+import com.mbx.dynamickeycards.DKConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
@@ -15,16 +16,16 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>The envelope itself has three axes, each with its own shape:
  * <ul>
- *   <li>The axis running along {@code openDirection} only ever reaches 0..2 cells that way - a
- *   sensor can never reach back through its own mounting surface.</li>
+ *   <li>The axis running along {@code openDirection} only ever reaches 0..{@code reach} cells
+ *   that way ({@link DKConfig#SENSOR_MAX_REACH}) - a sensor can never reach back through its own mounting surface.</li>
  *   <li>The vertical (Y) axis, when it isn't already the one above (a wall sensor's is
  *   horizontal, so this applies to it; a ceiling sensor's {@code openDirection} already *is* Y,
- *   so this doesn't add anything further for it), only ever reaches 0..-2 - downward only, same
+ *   so this doesn't add anything further for it), only ever reaches 0..-{@code reach} - downward only, same
  *   idea as a real proximity sensor's typical detection cone, never upward through the wall it's
  *   mounted flush against on that axis either.</li>
- *   <li>Whatever's left over (a wall sensor's one remaining horizontal axis; nothing further for
- *   a ceiling sensor, whose other two axes are both already covered by the first bullet) extends
- *   -1..1, centered on the sensor.</li>
+ *   <li>Whatever's left over (a wall sensor's one remaining horizontal axis, a ceiling sensor's
+ *   two) extends {@link DKConfig#SENSOR_MAX_SIDE_REACH} cells both ways, centered on the
+ *   sensor.</li>
  * </ul>
  *
  * <p>This shape is identical for every {@link MotionSensorBlock} regardless of which way it's
@@ -49,8 +50,10 @@ public record RangeBox(int minX, int maxX, int minY, int maxY, int minZ, int max
                 pos.getX() + maxX + 1.0, pos.getY() + maxY + 1.0, pos.getZ() + maxZ + 1.0);
     }
 
-    /** See the class doc for the shape this describes. */
+    /** See the class doc for the shape this describes. Server-side only: the limits are config values. */
     public static RangeBox envelopeFor(Direction openDirection) {
+        int reach = DKConfig.SENSOR_MAX_REACH.get();
+        int side = DKConfig.SENSOR_MAX_SIDE_REACH.get();
         int[] near = {0, 0, 0};
         int[] far = {0, 0, 0};
         int yAxis = Direction.Axis.Y.ordinal();
@@ -58,19 +61,53 @@ public record RangeBox(int minX, int maxX, int minY, int maxY, int minZ, int max
             int i = axis.ordinal();
             if (openDirection.getAxis() == axis) {
                 if (openDirection.getAxisDirection() == Direction.AxisDirection.POSITIVE) {
-                    far[i] = 2;
+                    far[i] = reach;
                 } else {
-                    near[i] = -2;
+                    near[i] = -reach;
                 }
             } else if (i == yAxis) {
                 // downward only, even for a wall sensor whose open axis is horizontal - see class doc
-                near[i] = -2;
+                near[i] = -reach;
             } else {
-                near[i] = -1;
-                far[i] = 1;
+                near[i] = -side;
+                far[i] = side;
             }
         }
         return new RangeBox(near[0], far[0], near[1], far[1], near[2], far[2]);
+    }
+
+    /**
+     * This box turned about the vertical axis the way a sensor facing {@code from} would have to
+     * turn to face {@code to}. Sideways facings only; anything else is left as it is.
+     */
+    public RangeBox turned(Direction from, Direction to) {
+        if (from.getAxis().isVertical() || to.getAxis().isVertical()) {
+            return this;
+        }
+        RangeBox box = this;
+        // clockwise seen from above, the same way Direction's own 2D values count
+        for (int turns = Math.floorMod(to.get2DDataValue() - from.get2DDataValue(), 4); turns > 0; turns--) {
+            box = new RangeBox(-box.maxZ, -box.minZ, box.minY, box.maxY, box.minX, box.maxX);
+        }
+        return box;
+    }
+
+    /** This box with left and right swapped, as seen by a sensor facing {@code facing} (sideways only). */
+    public RangeBox flipped(Direction facing) {
+        return switch (facing.getAxis()) {
+            case Z -> new RangeBox(-maxX, -minX, minY, maxY, minZ, maxZ);
+            case X -> new RangeBox(minX, maxX, minY, maxY, -maxZ, -minZ);
+            case Y -> this;
+        };
+    }
+
+    /** The nearest legal zone to this one, for a box that didn't come from the range editor. */
+    public RangeBox clampedTo(RangeBox envelope) {
+        int x = clampInt(minX, envelope.minX, envelope.maxX);
+        int y = clampInt(minY, envelope.minY, envelope.maxY);
+        int z = clampInt(minZ, envelope.minZ, envelope.maxZ);
+        return new RangeBox(x, clampInt(maxX, x, envelope.maxX), y, clampInt(maxY, y, envelope.maxY),
+                z, clampInt(maxZ, z, envelope.maxZ));
     }
 
     private static int clampInt(int v, int min, int max) {
@@ -154,9 +191,8 @@ public record RangeBox(int minX, int maxX, int minY, int maxY, int minZ, int max
 
     /**
      * The face of {@code box} a ray from {@code origin} toward {@code direction} enters through,
-     * or {@code null} if it misses (or {@code origin} is already inside, which shouldn't happen
-     * in practice - the player has to be standing back far enough to have the sensor block
-     * itself in view to have armed it in the first place).
+     * or {@code null} if it misses. From inside the box, which a zone filling a room makes the
+     * usual place to stand, it's the face the ray leaves through: the one being looked at.
      */
     @Nullable
     private static Direction rayBoxFace(Vec3 origin, Vec3 direction, AABB box) {
@@ -170,6 +206,7 @@ public record RangeBox(int minX, int maxX, int minY, int maxY, int minZ, int max
         double tMin = Double.NEGATIVE_INFINITY;
         double tMax = Double.POSITIVE_INFINITY;
         Direction hitFace = null;
+        Direction exitFace = null;
         for (int i = 0; i < 3; i++) {
             if (Math.abs(d[i]) < 1e-8) {
                 if (o[i] < bMin[i] || o[i] > bMax[i]) {
@@ -193,11 +230,14 @@ public record RangeBox(int minX, int maxX, int minY, int maxY, int minZ, int max
                 tMin = t1;
                 hitFace = f1;
             }
-            tMax = Math.min(tMax, t2);
+            if (t2 < tMax) {
+                tMax = t2;
+                exitFace = f2;
+            }
             if (tMin > tMax) {
                 return null;
             }
         }
-        return tMin >= 0 ? hitFace : null;
+        return tMin >= 0 ? hitFace : tMax >= 0 ? exitFace : null;
     }
 }

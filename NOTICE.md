@@ -11,7 +11,7 @@ only.
 
 The pulse length adjustment overlay's interaction logic (the row/value coordinate
 math and the hold-to-open, hover-to-scan, release-to-confirm input handling), and
-the bound-reader highlight's rendering approach (drawing the outline as solid lit
+the rendering approach of the bound-reader highlight and the link lines (drawing the outline as solid lit
 cuboids rather than thin lines, the opaque-edges/translucent-face split, the color
 pair and timing constants, the alpha fade curve and its cutoff, and the two-step
 inset that keeps the outline flush with the block's own shape) were adapted from

@@ -1,6 +1,7 @@
 package com.mbx.dynamickeycards.block;
 
 import com.mojang.serialization.MapCodec;
+import com.mbx.dynamickeycards.DKConfig;
 import com.mbx.dynamickeycards.DKMessages;
 import com.mbx.dynamickeycards.DKSounds;
 import com.mbx.dynamickeycards.DKTooltips;
@@ -175,11 +176,6 @@ public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock 
      * source has been taken yet ({@link CardDuplicatorBlockEntity#getSourceKeys}): first a card is
      * presented to freeze the keys to copy, then a second card receives them.
      */
-    /**
-     * The duplication itself, server-side. Which of the two stages runs is decided by whether a
-     * source has been taken yet ({@link CardDuplicatorBlockEntity#getSourceKeys}): first a card is
-     * presented to freeze the keys to copy, then a second card receives them.
-     */
     private void duplicateInteract(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                    Player player, InteractionHand hand, CardDuplicatorBlockEntity duplicator) {
         // neither master key is copyable at all, at either stage
@@ -210,6 +206,8 @@ public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock 
             // registrations, so the group key stays the manager's own key
             duplicator.setSourceKeys(KeycardItem.allKeys(stack), true);
             armForTarget(state, level, pos, player);
+        } else if (!DKConfig.ALLOW_KEYCARD_DUPLICATION.get()) {
+            this.deny(state, level, pos, player, "disabled");
         } else {
             // snapshot fork: freeze the keys both cards will share, then give the
             // source a fresh own key so future registrations no longer propagate

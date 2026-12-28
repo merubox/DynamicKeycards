@@ -2,6 +2,7 @@ package com.mbx.dynamickeycards;
 
 import com.mbx.dynamickeycards.compat.create.CreateAvailability;
 import com.mbx.dynamickeycards.compat.create.CreateMovementCompat;
+import com.mbx.dynamickeycards.compat.create.CreateSchematicCompat;
 import com.mbx.dynamickeycards.compat.accessories.AccessoriesAvailability;
 import com.mbx.dynamickeycards.compat.curios.CuriosAvailability;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -13,8 +14,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Common (client+server) mod-init hook. Registers this mod's blocks against Create's own per-block
- * {@code MovementBehaviour}/{@code MovingInteractionBehaviour} registries, if Create is loaded -
- * see {@link CreateMovementCompat} for what that actually wires up. Runs once, after block
+ * {@code MovementBehaviour}/{@code MovingInteractionBehaviour} and schematic registries, if Create
+ * is loaded - see {@link CreateMovementCompat} and {@link CreateSchematicCompat} for what that
+ * actually wires up. Runs once, after block
  * registration ({@code registry.DKBlocks}) has already completed.
  *
  * <p><b>Don't simplify the reflection or the {@code catch (Throwable)} away.</b> Reaching
@@ -72,19 +74,22 @@ public class DKCommonSetup {
     }
 
     private static void registerCreateCompat() {
-        try {
-            if (CreateAvailability.isLoaded()) {
-                doRegisterCreateCompat();
-            }
-        } catch (Throwable t) {
-            LOGGER.warn("Skipping Create movement compat registration - Create moving-contraption "
-                    + "support for readers/transmitters will be unavailable this session", t);
+        if (!CreateAvailability.isLoaded()) {
+            return;
         }
+        registerWithCreate("CreateMovementCompat", "Create moving-contraption support for "
+                + "readers/transmitters");
+        registerWithCreate("CreateSchematicCompat", "keeping device settings in Create schematics");
     }
 
-    private static void doRegisterCreateCompat() throws ReflectiveOperationException {
-        Class.forName("com.mbx.dynamickeycards.compat.create.CreateMovementCompat")
-                .getMethod("register")
-                .invoke(null);
+    /** Separately for each, so a change in one corner of Create's API doesn't take the other down with it. */
+    private static void registerWithCreate(String className, String feature) {
+        try {
+            Class.forName("com.mbx.dynamickeycards.compat.create." + className)
+                    .getMethod("register")
+                    .invoke(null);
+        } catch (Throwable t) {
+            LOGGER.warn("Skipping {} - {} will be unavailable this session", className, feature, t);
+        }
     }
 }

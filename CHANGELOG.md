@@ -4,6 +4,51 @@
 
 All notable changes to Dynamic Keycards are documented here.
 
+## 0.2.0
+
+### Added
+- **Linker.** Links and unlinks devices that are already placed. Right-click two devices
+  in either order to link them, or sneak-right-click a linked one twice to unlink it.
+  - Start with a card reader, transmitter, or advanced sensor and it stays selected, so a
+    whole room of devices can be linked to it in one go.
+  - Its screen blinks green while a device is selected, and lights up green when a link is
+    made or red when it is refused.
+  - While you hold it, lines are drawn between linked devices nearby. Links that involve
+    a reader are shown only to people who can maintain that reader.
+  - Devices that have lost their link and need linking again get an amber outline.
+- **Reader protection.** `/dynamickeycards protect` stops anyone but operators from
+  removing the reader you're looking at, along with every device linked to it — by
+  mining, explosions, wrench pickup, taking away the block behind it, a Create
+  contraption, or a Schematicannon. `/dynamickeycards unprotect` lifts it. With
+  Jade installed, protected devices say so.
+- **A siren linked to a reader can sound on refusal.** Its settings screen now has
+  **On Accept** and **On Refusal**.
+- Create schematics now carry a device's registered cards and settings. An adjusted
+  detection range turns and mirrors along with the schematic.
+- **More config options:** how far you can go before register mode turns off, how far an
+  advanced sensor's detection range can be extended, and whether keycards can be duplicated.
+
+### Changed
+- **Register mode stays on while you work.** Registering a card, linking a device, or
+  resetting the reader no longer ends it. It ends when it is sneak-clicked off, or when
+  whoever armed it goes more than 32 blocks away, changes dimension, or logs out.
+- **Copies start out unlinked.** However a device is copied — a schematic, `/clone`, or
+  Ctrl + pick block in creative — the copy keeps its cards and settings, and the
+  original keeps all of its links. A copied sensor or siren that was linked to a reader
+  holds on to the settings it had there, ready to be linked again.
+- Pistons, flowing water, and Create drills no longer break readers, sensors,
+  transmitters, receivers, or sirens.
+- An advanced sensor's detection range can also be adjusted while standing inside it.
+
+### Fixed
+- A receiver that had been broken or moved could reappear where it used to stand, replacing
+  whatever was built there since, the next time its source sent a signal. A receiver linked to
+  a different source could still light up for the old one.
+- Copying a reader with Ctrl + pick block took the original's linked sensors away from it.
+- An advanced sensor linked to a reader didn't notice a card worn in the necklace slot.
+- A siren linked to a reader stopped as soon as you left the range of the sensor that had
+  opened it, while the reader's signal was still on.
+
 ## 0.1.9
 
 ### Added

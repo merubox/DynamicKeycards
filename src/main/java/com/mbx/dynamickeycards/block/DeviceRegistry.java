@@ -1,6 +1,7 @@
 package com.mbx.dynamickeycards.block;
 
-import com.mbx.dynamickeycards.DKNetwork;
+import com.mbx.dynamickeycards.registry.DKComponents;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -29,9 +30,54 @@ final class DeviceRegistry {
         tag.putUUID(TAG_KEY, deviceId);
     }
 
+    static boolean hasIdentity(CompoundTag tag) {
+        return tag.hasUUID(TAG_KEY);
+    }
+
     /** Reads the device id back, minting a fresh one if this device has never had one saved. */
     static UUID load(CompoundTag tag) {
         return tag.hasUUID(TAG_KEY) ? tag.getUUID(TAG_KEY) : UUID.randomUUID();
+    }
+
+    /**
+     * Drops the device id out of NBT on its way onto an <em>item</em> - for every device, from
+     * {@code removeComponentsFromTag}. Copying a device's settings onto an item is fine and often
+     * the point (creative ctrl+middle-click, a shulker-style drop); copying its <em>identity</em>
+     * never is, because placing that item then puts a second live device into the world claiming
+     * an id the first one still holds.
+     *
+     * <p>{@link #registerResolvingDuplicate} does sort that collision out afterwards, but not
+     * minting it in the first place is better wherever we get the chance, and an item is exactly
+     * that chance: a device that has never been placed has no identity worth preserving, so it can
+     * simply mint one when it lands.
+     *
+     * <p>Wrench pickup never needed this - it puts a plain {@code new ItemStack(block)} in the
+     * player's hand and drops all block entity state on purpose (see {@code WrenchPickupBlock}).
+     */
+    static void stripIdentity(CompoundTag tag) {
+        tag.remove(TAG_KEY);
+    }
+
+    /**
+     * Drops the "bind to this when placed" components off an item being cloned from a placed
+     * device - for every device that can be placed from a bound item, from
+     * {@code collectImplicitComponents}.
+     *
+     * <p>Vanilla keeps whatever components the placing item had on the block entity and hands them
+     * back on every clone. For these that would mean a clone of a linked device arrives set to
+     * link to the same target all over again, and really does so when placed - without that
+     * target's owner having armed register mode for it. They have done their job once the device
+     * is placed; the link itself lives in the device's own data from then on.
+     *
+     * <p>Done on the way out rather than when the device is placed, so it also covers devices
+     * already standing in a world with these saved on them.
+     */
+    static void stripBindingComponents(DataComponentMap.Builder components) {
+        components.set(DKComponents.LINKED_READER.get(), null);
+        components.set(DKComponents.BOUND_READER.get(), null);
+        components.set(DKComponents.BOUND_SENSOR.get(), null);
+        components.set(DKComponents.BOUND_SOURCE.get(), null);
+        components.set(DKComponents.BOUND_SOURCE_IS_READER.get(), null);
     }
 
     /**
@@ -55,37 +101,46 @@ final class DeviceRegistry {
     }
 
     /**
-     * Registration for {@code loadAdditional}, resolving a duplicate id along the way. NBT can be
-     * pasted onto an already-placed block - a Create schematic print, most notably - which can
-     * leave two live devices claiming the same id.
+     * What {@link #registerResolvingDuplicate} found.
      *
-     * <p>When that happens this device takes a fresh id and the old one is recorded as superseded,
-     * both server-side ({@link DeviceIndex#recordSuperseded}) and client-side (a
-     * {@code DeviceSupersededPayload} broadcast, since {@code DeviceIndex#resolve} alone only
-     * fixes the server). Nothing that <em>referenced</em> the old id is rewritten here: each such
-     * reference follows the supersede lazily the next time it is looked up, which lands on this
-     * copy's own printed sibling when the reference was part of the same print and on the same
-     * real device otherwise - without this code having to tell those two cases apart.
-     *
-     * @param onSuperseded device-specific state to reset when the id changed - a cached signal
-     *                     value keyed to the old identity, typically. {@code null} for devices
-     *                     with nothing to reset.
-     * @return the id to keep: the original one, or a fresh one if the original was a duplicate
+     * @param id     the id to keep - a fresh one for a copy
+     * @param isCopy whether the id this device was loaded with still belongs to a live original
      */
-    static UUID registerResolvingDuplicate(BlockEntity be, ServerLevel level, DeviceIndex index,
-                                           UUID deviceId, @Nullable Runnable onSuperseded) {
-        UUID id = deviceId;
-        if (index.isDuplicate(level, id, be.getBlockPos())) {
-            UUID oldId = id;
-            id = UUID.randomUUID();
-            index.recordSuperseded(oldId, id);
-            DKNetwork.broadcastSuperseded(level, oldId, be.getBlockPos());
-            if (onSuperseded != null) {
-                onSuperseded.run();
+    record Registration(UUID id, boolean isCopy) {
+    }
+
+    /**
+     * Registration for {@code loadAdditional}, sorting out a duplicate id along the way. NBT can be
+     * pasted onto an already-placed block - {@code /clone}, a structure, a contraption coming to
+     * rest - which can leave two live devices claiming the same id.
+     *
+     * <p>The device being loaded here is the copy: the id it carries belongs to something that
+     * still exists somewhere else (that is precisely what {@link DeviceIndex#isDuplicate} confirms).
+     * So it takes a fresh id, and its caller drops whatever links it was loaded with. One rule for
+     * every kind of copy: settings and registered cards come along, links do not. A link is a
+     * relationship somebody set up on purpose with the far end's consent, and pasting a block next
+     * to someone's reader is not that.
+     *
+     * <p>Nothing about the original is touched, and no global redirect is recorded. An earlier
+     * design declared the original's id superseded by the copy's fresh one, which dragged every
+     * <em>pre-existing</em> reference along with it - a sensor installed months earlier would start
+     * driving the copy, and the original could never be addressed again.
+     *
+     * @param onCopy device-specific state to reset when the id changed - a cached signal value
+     *               keyed to the old identity, typically. {@code null} for devices with nothing
+     *               to reset.
+     */
+    static Registration registerResolvingDuplicate(BlockEntity be, ServerLevel level, DeviceIndex index,
+                                                   UUID deviceId, @Nullable Runnable onCopy) {
+        boolean isCopy = index.isDuplicate(level, deviceId, be.getBlockPos());
+        UUID id = isCopy ? UUID.randomUUID() : deviceId;
+        if (isCopy) {
+            if (onCopy != null) {
+                onCopy.run();
             }
             be.setChanged();
         }
         index.register(id, be.getBlockPos());
-        return id;
+        return new Registration(id, isCopy);
     }
 }

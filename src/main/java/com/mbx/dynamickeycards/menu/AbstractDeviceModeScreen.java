@@ -44,12 +44,28 @@ import java.util.function.IntSupplier;
 abstract class AbstractDeviceModeScreen<M extends AbstractContainerMenu> extends AbstractContainerScreen<M> {
 
     /**
-     * One mode button: which icon it draws, its tooltip's lang-key suffix, and whether it is the
-     * device's current mode (checked every tick to drive the selected-state highlight). Its menu
-     * button id is its index in {@link #modes()} - see {@link AbstractDeviceModeMenu}'s class doc
-     * for that shared numbering.
+     * One mode button: where it sits, which icon it draws, its tooltip's lang-key suffix, and
+     * whether it is the device's current mode (checked every tick to drive the selected-state
+     * highlight). Its menu button id is its index in {@link #modes()} - see
+     * {@link AbstractDeviceModeMenu}'s class doc for that shared numbering.
+     *
+     * <p>Position is carried rather than derived from that index because the two are not the same
+     * thing: the siren's five buttons are two separate choices, three of them in the row's first
+     * slots and two more further along with a gap between, and only the layout knows that.
      */
-    protected record ModeSpec(int iconU, String titleKey, BooleanSupplier selected) {
+    protected record ModeSpec(int x, int y, int iconU, String titleKey, BooleanSupplier selected,
+                             BooleanSupplier available) {
+
+        /** A button that is always there - which is all of them but the siren's trigger pair. */
+        protected ModeSpec(int x, int y, int iconU, String titleKey, BooleanSupplier selected) {
+            this(x, y, iconU, titleKey, selected, () -> true);
+        }
+
+        /** The usual case: buttons filling the button row from its left edge, one slot each. */
+        protected static ModeSpec inButtonRow(int slot, int iconU, String titleKey, BooleanSupplier selected) {
+            return new ModeSpec(FIRST_MODE_BUTTON_X + slot * MODE_BUTTON_SPACING, BUTTON_Y,
+                    iconU, titleKey, selected);
+        }
     }
 
     /**
@@ -160,7 +176,7 @@ abstract class AbstractDeviceModeScreen<M extends AbstractContainerMenu> extends
             // the button id is the index - see AbstractDeviceModeMenu's class doc
             int buttonId = i;
             modeButtons.add(addRenderableWidget(new ModeButton(
-                    leftPos + FIRST_MODE_BUTTON_X + i * MODE_BUTTON_SPACING, topPos + BUTTON_Y,
+                    leftPos + spec.x(), topPos + spec.y(),
                     spec.iconU(), spec.titleKey(), () -> sendButtonClick(buttonId))));
         }
 
@@ -207,10 +223,17 @@ abstract class AbstractDeviceModeScreen<M extends AbstractContainerMenu> extends
         return null;
     }
 
-    /** Repoints the selected-state highlight at whichever mode the device currently reports. */
+    /**
+     * Repoints the selected-state highlight at whichever mode the device currently reports, and
+     * takes away any button whose choice doesn't apply right now. Hidden rather than dropped from
+     * the list: a button's menu id is its index, so the list has to keep its shape either way.
+     */
     private void updateModeIndicators() {
         for (int i = 0; i < modeButtons.size(); i++) {
-            modeButtons.get(i).green = modeSpecs.get(i).selected().getAsBoolean();
+            ModeSpec spec = modeSpecs.get(i);
+            ModeButton button = modeButtons.get(i);
+            button.green = spec.selected().getAsBoolean();
+            button.visible = spec.available().getAsBoolean();
         }
     }
 

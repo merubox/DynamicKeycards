@@ -3,6 +3,8 @@ package com.mbx.dynamickeycards.item;
 import com.mbx.dynamickeycards.DKMessages;
 import com.mbx.dynamickeycards.DKSounds;
 import com.mbx.dynamickeycards.DKTooltips;
+import com.mbx.dynamickeycards.block.CardReaderBlockEntity;
+import com.mbx.dynamickeycards.block.SignalSource;
 import com.mbx.dynamickeycards.registry.DKComponents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -35,8 +37,10 @@ public class SirenBlockItem extends BlockItem implements SourceBindableItem {
     }
 
     @Override
-    public void bindTo(ItemStack stack, UUID sourceId) {
-        stack.set(DKComponents.BOUND_SOURCE.get(), sourceId);
+    public void bindTo(ItemStack stack, SignalSource source) {
+        stack.set(DKComponents.BOUND_SOURCE.get(), source.getDeviceId());
+        // noted here, while the source is in hand - see SirenBlockEntity's two binding fields
+        stack.set(DKComponents.BOUND_SOURCE_IS_READER.get(), source instanceof CardReaderBlockEntity);
     }
 
     @Nullable

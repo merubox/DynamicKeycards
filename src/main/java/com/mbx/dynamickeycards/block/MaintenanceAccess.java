@@ -121,9 +121,12 @@ public final class MaintenanceAccess {
      * position right now (its chunk may simply be unloaded - never force-loaded here) or doesn't
      * actually point at a {@link CardReaderBlockEntity} at all (a receiver's source can just as
      * easily be a transmitter or an advanced sensor, neither of which this tier applies to).
+     *
+     * <p>Package-private rather than private because {@link DeviceProtection} resolves a
+     * peripheral's link in exactly the same direction, for the same reasons - see its class doc.
      */
     @Nullable
-    private static CardReaderBlockEntity resolveReader(ServerLevel level, UUID readerId) {
+    static CardReaderBlockEntity resolveReader(ServerLevel level, UUID readerId) {
         BlockPos pos = DeviceIndex.get(level).getPosition(readerId);
         if (pos == null || !level.isLoaded(pos)) {
             return null;

@@ -1,5 +1,6 @@
 package com.mbx.dynamickeycards.item;
 
+import com.mbx.dynamickeycards.block.SignalSource;
 import com.mbx.dynamickeycards.registry.DKComponents;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -15,7 +16,12 @@ import java.util.UUID;
  */
 public interface SourceBindableItem {
 
-    void bindTo(ItemStack stack, UUID sourceId);
+    /**
+     * Records {@code source} on {@code stack}. Takes the source itself rather than its id because
+     * the two items want different amounts of it: a receiver only ever needs the id, while a siren
+     * also notes whether it is a card reader - see {@code DKComponents.BOUND_SOURCE_IS_READER}.
+     */
+    void bindTo(ItemStack stack, SignalSource source);
 
     /**
      * What {@code stack} is currently tuned to, or {@code null}. Static rather than an instance
@@ -26,5 +32,16 @@ public interface SourceBindableItem {
     @Nullable
     static UUID boundSource(ItemStack stack) {
         return stack.getItem() instanceof SourceBindableItem ? stack.get(DKComponents.BOUND_SOURCE.get()) : null;
+    }
+
+    /**
+     * Whether {@link #boundSource} is a card reader, or {@code null} if the binding was made
+     * before that was recorded - an item tuned in an older version, still sitting in someone's
+     * inventory. Null is not false: filing such a binding as "not a reader" would be a guess, and
+     * a wrong one half the time.
+     */
+    @Nullable
+    static Boolean boundSourceIsReader(ItemStack stack) {
+        return stack.get(DKComponents.BOUND_SOURCE_IS_READER.get());
     }
 }

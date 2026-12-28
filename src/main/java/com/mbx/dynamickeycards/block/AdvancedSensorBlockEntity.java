@@ -116,7 +116,7 @@ public class AdvancedSensorBlockEntity extends MotionSensorBlockEntity implement
             // whatever was picked for a previous binding
             this.boundReaderMode = BoundReaderMode.SENSOR_CENTRIC_SIMULTANEOUS;
         }
-        this.setChanged();
+        this.syncToClient();
     }
 
     @Nullable
@@ -141,12 +141,18 @@ public class AdvancedSensorBlockEntity extends MotionSensorBlockEntity implement
             this.boundReaderId = null;
             super.setSignalMode(SignalMode.NORMAL);
         }
-        this.setChanged();
+        this.syncToClient();
     }
 
     @Nullable
     public UUID getBoundSensor() {
         return boundSensorId;
+    }
+
+    /** Whether this is bound to something real - a {@link SeveredLink} is free to be bound again. */
+    public boolean isLinked() {
+        UUID target = boundReaderId != null ? boundReaderId : boundSensorId;
+        return target != null && !SeveredLink.is(target);
     }
 
     @Override
@@ -190,7 +196,7 @@ public class AdvancedSensorBlockEntity extends MotionSensorBlockEntity implement
             // freshly-tuned one can no longer point at a plain sensor's id in the first place
             BlockPos targetPos = DeviceIndex.get(serverLevel).getPosition(sensorId);
             if (targetPos != null && level.getBlockEntity(targetPos) instanceof AdvancedSensorBlockEntity target
-                    && target.getBoundReader() == null && target.getBoundSensor() == null) {
+                    && !target.isLinked()) {
                 sensor.setBoundSensor(sensorId);
                 target.setBoundSensor(sensor.getDeviceId());
                 bound = true;
@@ -237,8 +243,21 @@ public class AdvancedSensorBlockEntity extends MotionSensorBlockEntity implement
         }
     }
 
+    /**
+     * Whether this player is carrying something the bound reader would accept - checked exactly
+     * the way that reader checks a player who walks up and clicks it, which includes a card worn
+     * in a Curios/Accessories necklace slot ({@code CardReaderBlock#wornCardInteract}). A sensor
+     * that only looked at the inventory made a worn card work at the reader itself but not at the
+     * door the sensor opens, which is the same card in the same place either way.
+     *
+     * <p>Unlike the reader's own click, the three states {@link WornKeycards} answers with collapse
+     * to a plain boolean here: a click has to tell "wearing nothing" (do nothing) from "wearing a
+     * card this reader refuses" (deny), while a sensor sweeping the room only ever asks whether
+     * anyone in it may come through.
+     */
     private static boolean carriesAcceptedCard(Player player, CardReaderBlockEntity reader) {
-        return reader.acceptsAny(player.getInventory());
+        return reader.acceptsAny(player.getInventory())
+                || Boolean.TRUE.equals(WornKeycards.acceptedWornCard(player, reader::accepts));
     }
 
     static void tick(Level level, BlockPos pos, BlockState state, AdvancedSensorBlockEntity be) {
@@ -433,17 +452,25 @@ public class AdvancedSensorBlockEntity extends MotionSensorBlockEntity implement
         }
     }
 
+    /** A sensor cloned onto an item keeps its settings but not its links - see {@link SeveredLink}. */
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        SeveredLink.severTag(tag, "BoundReaderId");
+        SeveredLink.severTag(tag, "BoundSensorId");
+    }
+
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         if (tag.hasUUID("BoundReaderId")) {
             boundReaderId = tag.getUUID("BoundReaderId");
             legacyBoundReaderPos = null;
-            boundReaderMode = BoundReaderMode.byName(tag.getString("BoundReaderMode"));
         } else {
             boundReaderId = null;
             legacyBoundReaderPos = tag.contains("BoundReader") ? NbtUtils.readBlockPos(tag, "BoundReader").orElse(null) : null;
         }
+        boundReaderMode = BoundReaderMode.byName(tag.getString("BoundReaderMode"));
         if (tag.hasUUID("BoundSensorId")) {
             boundSensorId = tag.getUUID("BoundSensorId");
             legacyBoundSensorPos = null;
@@ -452,5 +479,16 @@ public class AdvancedSensorBlockEntity extends MotionSensorBlockEntity implement
             legacyBoundSensorPos = tag.contains("BoundSensor") ? NbtUtils.readBlockPos(tag, "BoundSensor").orElse(null) : null;
         }
         accentColor = tag.contains("AccentColor") ? DyeColor.byName(tag.getString("AccentColor"), null) : null;
+        // 0.2.0-dev2 left a copy unbound while it waited to find its partner - what those waited for
+        // is gone, so they end up where every copy does now
+        if (boundReaderId == null && tag.contains("PendingReaderLink")) {
+            boundReaderId = SeveredLink.ID;
+        } else if (boundSensorId == null && tag.contains("PendingSensorLink")) {
+            boundSensorId = SeveredLink.ID;
+        }
+        if (loadedAsCopy) {
+            boundReaderId = SeveredLink.sever(boundReaderId);
+            boundSensorId = SeveredLink.sever(boundSensorId);
+        }
     }
 }

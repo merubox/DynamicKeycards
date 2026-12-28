@@ -1,5 +1,7 @@
 package com.mbx.dynamickeycards.registry;
 
+import com.mbx.dynamickeycards.item.LinkerFlash;
+import com.mbx.dynamickeycards.item.PickedDevice;
 import com.mbx.dynamickeycards.DynamicKeycards;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
@@ -111,6 +113,32 @@ public class DKComponents {
             () -> DataComponentType.<UUID>builder()
                     .persistent(UUIDUtil.CODEC)
                     .networkSynchronized(UUIDUtil.STREAM_CODEC)
+                    .build());
+
+    /**
+     * Whether {@link #BOUND_SOURCE} is a card reader. Set alongside it by a siren item, which
+     * cares: only a reader has an accept and a refusal to choose between, and the siren keeps the
+     * two kinds of binding in separate fields so the question is answerable without going and
+     * looking at the far end. A receiver never sets this - it treats every source alike.
+     */
+    public static final Supplier<DataComponentType<Boolean>> BOUND_SOURCE_IS_READER =
+            COMPONENTS.register("bound_source_is_reader",
+                    () -> DataComponentType.<Boolean>builder()
+                            .persistent(Codec.BOOL)
+                            .networkSynchronized(ByteBufCodecs.BOOL)
+                            .build());
+
+    /** The device a linker has picked - see {@code LinkerItem}. Absent means none is. */
+    public static final Supplier<DataComponentType<PickedDevice>> PICKED_DEVICE = COMPONENTS.register("picked_device",
+            () -> DataComponentType.<PickedDevice>builder()
+                    .persistent(PickedDevice.CODEC)
+                    .networkSynchronized(PickedDevice.STREAM_CODEC)
+                    .build());
+
+    /** What a linker's screen is showing - see {@code LinkerItem#light}. Over in a second, so it isn't saved. */
+    public static final Supplier<DataComponentType<LinkerFlash>> LINKER_FLASH = COMPONENTS.register("linker_flash",
+            () -> DataComponentType.<LinkerFlash>builder()
+                    .networkSynchronized(LinkerFlash.STREAM_CODEC)
                     .build());
 
     /**

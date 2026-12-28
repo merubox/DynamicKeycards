@@ -2,6 +2,7 @@ package com.mbx.dynamickeycards.compat.jade;
 
 import com.mbx.dynamickeycards.DynamicKeycards;
 import com.mbx.dynamickeycards.block.AdvancedSensorBlockEntity;
+import com.mbx.dynamickeycards.block.SeveredLink;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import snownee.jade.api.BlockAccessor;
@@ -29,7 +30,9 @@ public enum AdvancedSensorProvider implements IBlockComponentProvider {
         if (!(accessor.getBlockEntity() instanceof AdvancedSensorBlockEntity sensor)) {
             return;
         }
-        if (sensor.getBoundReader() != null) {
+        if (SeveredLink.is(sensor.getBoundReader()) || SeveredLink.is(sensor.getBoundSensor())) {
+            tooltip.add(Component.translatable("dynamickeycards.jade.link_severed"));
+        } else if (sensor.getBoundReader() != null) {
             tooltip.add(Component.translatable("dynamickeycards.jade.connected_to.reader"));
         } else if (sensor.getBoundSensor() != null) {
             tooltip.add(Component.translatable("dynamickeycards.jade.connected_to.mutual"));

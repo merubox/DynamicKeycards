@@ -35,9 +35,9 @@ public class TransmitterScreen extends AbstractDeviceModeScreen<TransmitterMenu>
     @Override
     protected List<ModeSpec> modes() {
         return List.of(
-                new ModeSpec(ModeButton.ICON_REDSTONE, "redstone_only_mode",
+                ModeSpec.inButtonRow(0, ModeButton.ICON_REDSTONE, "redstone_only_mode",
                         () -> menu.getDevice().getMode() == TransmitterMode.REDSTONE_ONLY),
-                new ModeSpec(ModeButton.ICON_MANUAL, "mixed_mode",
+                ModeSpec.inButtonRow(1, ModeButton.ICON_MANUAL, "mixed_mode",
                         () -> menu.getDevice().getMode() == TransmitterMode.MIXED));
     }
 

@@ -37,6 +37,8 @@ import java.util.UUID;
  */
 final class CardAccessState {
 
+    private static final String LINKED_READER_IDS_KEY = "LinkedReaderIds";
+
     /** The reader whose access this is - needed to walk out to its linked group, see {@link #linkedGroup}. */
     private final CardReaderBlockEntity reader;
     private final Set<UUID> registeredCards = new HashSet<>();
@@ -92,6 +94,27 @@ final class CardAccessState {
 
     void removeCard(UUID cardId) {
         registeredCards.remove(cardId);
+    }
+
+    /**
+     * Drops this reader's group membership while leaving its own two card lists alone - what a
+     * copy needs. A copy inherits a full working card list of its own, so it still opens for the
+     * same cards; what it must not inherit is <em>membership</em>, because a group shares writes:
+     * registering a card on the copy would register it across the original's whole group, and
+     * resetting the copy would wipe the original's ({@link #clearCardsInGroup}). Joining a group
+     * is otherwise always a deliberate act with the group's own consent.
+     */
+    void clearLinks() {
+        linkedReaderIds.clear();
+    }
+
+    /**
+     * {@link #clearLinks} for a reader being copied onto an item. Left in, the clone would know the
+     * original's group while nothing in that group knew the clone: its cards would open nothing
+     * else, yet resetting it would still wipe everyone's.
+     */
+    static void stripLinks(CompoundTag tag) {
+        tag.remove(LINKED_READER_IDS_KEY);
     }
 
     /** Both lists at once - what a full reset clears. */
@@ -205,6 +228,10 @@ final class CardAccessState {
             }
         }
         return visited;
+    }
+
+    boolean groupContains(CardReaderBlockEntity other) {
+        return linkedGroup().contains(other);
     }
 
     /**
@@ -354,7 +381,7 @@ final class CardAccessState {
         for (UUID id : linkedReaderIds) {
             linked.add(NbtUtils.createUUID(id));
         }
-        tag.put("LinkedReaderIds", linked);
+        tag.put(LINKED_READER_IDS_KEY, linked);
     }
 
     void load(CompoundTag tag) {
@@ -367,9 +394,9 @@ final class CardAccessState {
             blockedCards.add(NbtUtils.loadUUID(card));
         }
         linkedReaderIds.clear();
-        if (tag.contains("LinkedReaderIds")) {
+        if (tag.contains(LINKED_READER_IDS_KEY)) {
             // 0.1.8+ save: already device ids, no resolution needed
-            for (Tag entry : tag.getList("LinkedReaderIds", Tag.TAG_INT_ARRAY)) {
+            for (Tag entry : tag.getList(LINKED_READER_IDS_KEY, Tag.TAG_INT_ARRAY)) {
                 linkedReaderIds.add(NbtUtils.loadUUID(entry));
             }
             return;

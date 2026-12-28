@@ -1,8 +1,11 @@
 package com.mbx.dynamickeycards.compat.create;
 
+import com.mbx.dynamickeycards.block.DeviceProtection;
 import com.mbx.dynamickeycards.registry.DKBlocks;
 import com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour;
 import com.simibubi.create.api.behaviour.movement.MovementBehaviour;
+import com.simibubi.create.api.contraption.BlockMovementChecks;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.registries.DeferredBlock;
 
@@ -39,5 +42,18 @@ public final class CreateMovementCompat {
         }
         MovementBehaviour.REGISTRY.register(DKBlocks.TRANSMITTER.get(), new TransmitterMovementBehaviour());
         MovingInteractionBehaviour.REGISTRY.register(DKBlocks.TRANSMITTER.get(), new TransmitterMovingInteraction());
+        registerProtectionCheck();
+    }
+
+    /**
+     * Refuses to assemble a contraption around a protected device, with Create's own "unmovable
+     * block" message. Gluing one to a piston would otherwise carry it off intact, which is as good
+     * as breaking it. {@code PASS} for everything else leaves Create's own rules in charge.
+     */
+    private static void registerProtectionCheck() {
+        BlockMovementChecks.registerMovementAllowedCheck((state, level, pos) ->
+                level instanceof ServerLevel serverLevel && DeviceProtection.isProtected(serverLevel, pos)
+                        ? BlockMovementChecks.CheckResult.FAIL
+                        : BlockMovementChecks.CheckResult.PASS);
     }
 }

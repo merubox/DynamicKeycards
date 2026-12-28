@@ -2,6 +2,7 @@ package com.mbx.dynamickeycards.event;
 
 import com.mbx.dynamickeycards.DynamicKeycards;
 import com.mbx.dynamickeycards.block.WrenchPickupBlock;
+import com.mbx.dynamickeycards.item.LinkerItem;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -40,7 +41,10 @@ public class DKEvents {
             return;
         }
         event.setUseBlock(TriState.TRUE);
-        event.setUseItem(TriState.FALSE);
+        // the linker is the one item that does its own work on these blocks - see LinkerItem#onItemUseFirst
+        if (!(event.getItemStack().getItem() instanceof LinkerItem)) {
+            event.setUseItem(TriState.FALSE);
+        }
         if (event.getEntity().isShiftKeyDown()
                 && event.getEntity().getMainHandItem().isEmpty()
                 && event.getEntity().getOffhandItem().isEmpty()) {

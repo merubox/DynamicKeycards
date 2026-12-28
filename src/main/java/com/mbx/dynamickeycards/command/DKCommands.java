@@ -2,6 +2,7 @@ package com.mbx.dynamickeycards.command;
 
 import com.mbx.dynamickeycards.DynamicKeycards;
 import com.mbx.dynamickeycards.block.CardReaderBlockEntity;
+import com.mbx.dynamickeycards.block.DeviceProtection;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import net.minecraft.commands.CommandSourceStack;
@@ -17,9 +18,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
- * Commands operating on whichever card reader the executor is looking at. Both are allowed for
- * the reader's owner and for operators, and neither touches registrations or the pulse override -
- * only who owns the reader changes.
+ * Commands operating on whichever card reader the executor is looking at. None of them touches
+ * registrations or the pulse override.
  *
  * <ul>
  *   <li>{@code /dynamickeycards transfer <player>} — hands the reader over to another player.</li>
@@ -27,6 +27,9 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
  *   <em>neutral</em>: nothing can match an owner that doesn't exist, so the golden keycard (key
  *   tier) and golden maintenance card (maintenance tier) become the only way to administer it.
  *   Notably this is not reversible by the same command - see {@link #release}.</li>
+ *   <li>{@code /dynamickeycards protect} / {@code unprotect} — operators only, unlike the two
+ *   above, and about destruction rather than ownership: see {@link #setProtection} and
+ *   {@link DeviceProtection}.</li>
  * </ul>
  */
 @EventBusSubscriber(modid = DynamicKeycards.MOD_ID, bus = EventBusSubscriber.Bus.GAME)
@@ -40,6 +43,10 @@ public class DKCommands {
             Component.translatable("dynamickeycards.command.transfer.self"));
     private static final SimpleCommandExceptionType ALREADY_NEUTRAL = new SimpleCommandExceptionType(
             Component.translatable("dynamickeycards.command.release.already"));
+    private static final SimpleCommandExceptionType ALREADY_PROTECTED = new SimpleCommandExceptionType(
+            Component.translatable("dynamickeycards.command.protect.already"));
+    private static final SimpleCommandExceptionType NOT_PROTECTED = new SimpleCommandExceptionType(
+            Component.translatable("dynamickeycards.command.unprotect.already"));
 
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
@@ -50,7 +57,16 @@ public class DKCommands {
                                         context.getSource(),
                                         EntityArgument.getPlayer(context, "target")))))
                 .then(Commands.literal("release")
-                        .executes(context -> release(context.getSource()))));
+                        .executes(context -> release(context.getSource())))
+                // requires(), rather than a permission check inside the body: a player who can't
+                // use these shouldn't see them suggested in the first place, and unlike transfer/
+                // release there is no owner fallback to explain in an error message
+                .then(Commands.literal("protect")
+                        .requires(source -> source.hasPermission(2))
+                        .executes(context -> setProtection(context.getSource(), true)))
+                .then(Commands.literal("unprotect")
+                        .requires(source -> source.hasPermission(2))
+                        .executes(context -> setProtection(context.getSource(), false))));
         // Short aliases - both, rather than picking just one, since either could already be
         // claimed by another mod in a given modpack and there's no real cost to offering both.
         event.getDispatcher().register(Commands.literal("dk").redirect(root));
@@ -78,6 +94,27 @@ public class DKCommands {
         }
         reader.setOwner(null);
         source.sendSuccess(() -> Component.translatable("dynamickeycards.command.release.success"), true);
+        return 1;
+    }
+
+    /**
+     * Arms or disarms destruction protection on the reader being looked at, covering that reader
+     * and every peripheral currently linked to it - see {@link DeviceProtection} for what "linked"
+     * resolves to and why the setting lives on the reader alone.
+     *
+     * <p>Operator-only, with no owner fallback: ownership is the card system's own concept and a
+     * reader's owner is whoever happened to place it, which is not a strong enough claim to make
+     * a block indestructible to everybody else on a server. Protection is a server-administration
+     * decision, so it stays with server administrators.
+     */
+    private static int setProtection(CommandSourceStack source, boolean protect) throws CommandSyntaxException {
+        CardReaderBlockEntity reader = lookedAtReader(source.getPlayerOrException());
+        if (reader.isBreakProtected() == protect) {
+            throw protect ? ALREADY_PROTECTED.create() : NOT_PROTECTED.create();
+        }
+        reader.setBreakProtected(protect);
+        String key = protect ? "dynamickeycards.command.protect.success" : "dynamickeycards.command.unprotect.success";
+        source.sendSuccess(() -> Component.translatable(key), true);
         return 1;
     }
 

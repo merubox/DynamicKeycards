@@ -38,6 +38,33 @@ public interface SignalSource {
     int getSignalSourceStrength();
 
     /**
+     * What a device that mirrors this one's <em>behaviour</em> should follow, 0-15 - as against
+     * {@link #getSignalSourceStrength}, which is the raw momentary value the wireless system runs
+     * on. The two are the same thing for most sources, and the default says so.
+     *
+     * <p>A card reader is the exception, and the reason this exists. While a bound sensor is
+     * driving it, what the reader broadcasts is that sensor's own raw detection - deliberately, so
+     * a receiver can shape the duration itself. A siren has no such shaping and is not trying to:
+     * bound to a reader, it is meant to run for as long as the reader's accept signal does. Left
+     * on the broadcast value it stopped the moment someone stepped out of the sensor's range,
+     * while the door that reader controls was still held open.
+     */
+    default int getMirroredSignalStrength() {
+        return getSignalSourceStrength();
+    }
+
+    /**
+     * This device turning something away, 0-15 - the other half of
+     * {@link #getMirroredSignalStrength}, for a siren set to {@link SirenTrigger#DENY}.
+     *
+     * <p>Zero by default, and that is the whole answer for most sources: a transmitter relays and
+     * a sensor detects, and neither has any notion of refusing anything. Only a card reader does.
+     */
+    default int getRejectedSignalStrength() {
+        return 0;
+    }
+
+    /**
      * Publishes {@link #getSignalSourceStrength} into the shared index - a no-op on the client.
      * On an actual change, this also immediately pushes the new value to every bound receiver
      * (see {@link DeviceIndex#updateSignal}), rather than each one having to wait out its own next
@@ -73,18 +100,20 @@ public interface SignalSource {
             return null;
         }
         if (source instanceof AdvancedSensorBlockEntity advanced && advanced.getBoundReader() != null) {
-            if (!level.isClientSide) {
+            if (level instanceof ServerLevel serverLevel) {
                 // same "already claimed" message as any other already-bound target (see
                 // MotionSensorBlock#tryBindItemInteraction) - this sensor's wireless slot is
-                // already spoken for by its reader binding, same underlying concept
-                player.displayClientMessage(
-                        Component.translatable("dynamickeycards.link_device.already_bound").withStyle(ChatFormatting.RED), true);
+                // already spoken for by its reader binding, same underlying concept. Once that
+                // reader is gone the refusal stands, but "already connected" would be untrue
+                String refusal = DeviceLinking.lostItsReader(serverLevel, advanced)
+                        ? "dynamickeycards.link_device.source_severed" : "dynamickeycards.link_device.already_bound";
+                player.displayClientMessage(Component.translatable(refusal).withStyle(ChatFormatting.RED), true);
                 DKSounds.deny(level, pos);
             }
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
         if (!level.isClientSide) {
-            bindableItem.bindTo(stack, source.getDeviceId());
+            bindableItem.bindTo(stack, source);
             // forces the held-item resync immediately - see CardReaderBlock's sensor-bind case
             // for why this matters (otherwise the bind-target highlight can miss the moment of
             // binding, only catching up on the next automatic per-tick sync or a reconnect)

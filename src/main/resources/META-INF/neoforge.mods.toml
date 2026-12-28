@@ -10,6 +10,10 @@ displayName="Dynamic Keycards"
 description='''Keycards and player-bound card readers for redstone access control.'''
 authors="mailbox"
 
+# Only reaches into Create, to keep its schematicannon off protected devices.
+[[mixins]]
+config="dynamickeycards.mixins.json"
+
 [[dependencies.dynamickeycards]]
     modId="neoforge"
     type="required"

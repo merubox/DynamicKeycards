@@ -4,6 +4,7 @@ import com.mbx.dynamickeycards.DKConfig;
 import com.mbx.dynamickeycards.registry.DKBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -28,7 +29,8 @@ import java.util.UUID;
  * half (signal mode, frequency slots, signal length) is shared with the motion sensors - see
  * that interface for what's generic here versus reader-specific.
  */
-public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBlockEntity, SignalSource {
+public class CardReaderBlockEntity extends BlockEntity
+        implements LinkDeviceBlockEntity, SignalSource, AddressableDevice {
 
     /**
      * How long a card acceptance is reported to the wireless system as a fixed short blip,
@@ -54,6 +56,8 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
      * {@code AdvancedSensorBlockEntity#HOLD_BUFFER_TICKS} precedent.
      */
     private static final int SENSOR_OVERRIDE_BUFFER_TICKS = 2;
+
+    private static final String BREAK_PROTECTED_KEY = "BreakProtected";
 
     /** Stable identity for this reader in the wireless system's {@link DeviceIndex} - see {@link #getDeviceId}. */
     private UUID deviceId = UUID.randomUUID();
@@ -88,6 +92,13 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
     private final CardAccessState cards = new CardAccessState(this);
     private boolean registerMode;
     /**
+     * Whoever armed register mode, which lasts for as long as they stay around - see
+     * {@code CardReaderBlock#tickRegisterMode}. Not persisted: a reader loaded in register mode has
+     * nobody standing by it, and leaves it on its first tick.
+     */
+    @Nullable
+    private UUID registerModeArmedBy;
+    /**
      * How long a destructive action's confirming second click stays armed before it has to be
      * re-started from scratch.
      */
@@ -98,6 +109,13 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
      */
     private final WrenchPickupState resetPending = new WrenchPickupState();
     private final WrenchPickupState wrenchPickup = new WrenchPickupState();
+    /**
+     * Armed by {@code /dynamickeycards protect}, and deliberately independent of {@link #owner} -
+     * see {@link DeviceProtection}. Ownership decides who may administer this reader; this decides
+     * whether anyone below operator level may destroy it (and whatever is linked to it) at all,
+     * which no amount of ownership ever gated.
+     */
+    private boolean breakProtected;
     /**
      * Per-reader accept-pulse override in ticks; {@code -1} means "use the config
      * default".
@@ -161,12 +179,30 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
         this.syncToClient();
     }
 
+    /** @see DeviceProtection */
+    public boolean isBreakProtected() {
+        return breakProtected;
+    }
+
+    /** @see DeviceProtection */
+    public void setBreakProtected(boolean breakProtected) {
+        this.breakProtected = breakProtected;
+        this.syncToClient();
+    }
+
     public boolean isRegisterMode() {
         return registerMode;
     }
 
-    public void setRegisterMode(boolean registerMode) {
-        this.registerMode = registerMode;
+    @Nullable
+    UUID getRegisterModeArmedBy() {
+        return registerModeArmedBy;
+    }
+
+    /** @param armedBy who is arming it, or {@code null} to leave register mode */
+    void setRegisterMode(@Nullable UUID armedBy) {
+        this.registerMode = armedBy != null;
+        this.registerModeArmedBy = armedBy;
         this.clearPendingActions();
         this.syncToClient();
     }
@@ -302,6 +338,22 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
     @Override
     public int getLinkStrength() {
         return getBlockState().getValue(CardReaderBlock.MODE) == CardReaderMode.ACCEPTED ? 15 : 0;
+    }
+
+    /**
+     * This reader's own accept signal, with none of the wireless shaping above - see
+     * {@link SignalSource#getMirroredSignalStrength}. It is the same expression the fallback
+     * branch of {@link #getSignalSourceStrength} ends on, reached unconditionally.
+     */
+    @Override
+    public int getMirroredSignalStrength() {
+        return getBlockState().getValue(CardReaderBlock.MODE) == CardReaderMode.ACCEPTED ? 15 : 0;
+    }
+
+    /** The red flash after a card this reader wouldn't take - see {@link SignalSource#getRejectedSignalStrength}. */
+    @Override
+    public int getRejectedSignalStrength() {
+        return getBlockState().getValue(CardReaderBlock.MODE) == CardReaderMode.DENIED ? 15 : 0;
     }
 
     /**
@@ -472,6 +524,11 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
         return cards.linkedReaders();
     }
 
+    /** Whether the two already share one card list, directly or through other readers. Server-side only. */
+    boolean sharesGroupWith(CardReaderBlockEntity other) {
+        return cards.groupContains(other);
+    }
+
     /** Server-side only; doesn't touch the other end - see {@code CardReaderBlock#setPlacedBy} for the mutual case. */
     public void addLinkedReader(UUID id) {
         if (cards.addLinkedReader(id)) {
@@ -563,10 +620,36 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
         }
         cards.save(tag);
         tag.putBoolean("RegisterMode", registerMode);
+        if (breakProtected) {
+            tag.putBoolean(BREAK_PROTECTED_KEY, true);
+        }
         if (signalLength >= 0) {
             tag.putInt("PulseLength", signalLength);
         }
         linkState.save(tag, registries);
+    }
+
+    /**
+     * Keeps this device's id out of any item made from it - see {@link DeviceRegistry#stripIdentity} -
+     * its protection, which an operator granted to that one reader rather than to whatever gets
+     * cloned from it, its linked group (see {@link CardAccessState#stripLinks}), and register
+     * mode, which is something its owner is in the middle of doing. Its cards and settings are
+     * copied as normal.
+     */
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        DeviceRegistry.stripIdentity(tag);
+        tag.remove(BREAK_PROTECTED_KEY);
+        CardAccessState.stripLinks(tag);
+        tag.remove("RegisterMode");
+    }
+
+    /** Keeps a spent link target off items cloned from this - see {@link DeviceRegistry#stripBindingComponents}. */
+    @Override
+    protected void collectImplicitComponents(DataComponentMap.Builder components) {
+        super.collectImplicitComponents(components);
+        DeviceRegistry.stripBindingComponents(components);
     }
 
     @Override
@@ -576,6 +659,7 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
         owner = tag.hasUUID("Owner") ? tag.getUUID("Owner") : null;
         cards.load(tag);
         registerMode = tag.getBoolean("RegisterMode");
+        breakProtected = tag.getBoolean(BREAK_PROTECTED_KEY);
         signalLength = tag.contains("PulseLength") ? tag.getInt("PulseLength") : -1;
         linkState.load(tag, registries);
         // pre-0.1.3 saves only had the boolean normal/broadcast toggle, which behaved exactly
@@ -591,12 +675,15 @@ public class CardReaderBlockEntity extends BlockEntity implements LinkDeviceBloc
         // a confirmed collision) since onLoad may already have run earlier in that same sequence,
         // before this deviceId was known, registering a since-discarded temporary one instead.
         if (level instanceof ServerLevel serverLevel) {
-            // linkedReaderIds is left untouched on a supersede - a linked reader that was part of
-            // the same print resolves to its own printed sibling once that one resolves its id,
-            // and one that wasn't keeps resolving to the same real reader; see
-            // DeviceRegistry#registerResolvingDuplicate
-            deviceId = DeviceRegistry.registerResolvingDuplicate(
+            DeviceRegistry.Registration registration = DeviceRegistry.registerResolvingDuplicate(
                     this, serverLevel, DeviceIndex.get(serverLevel), deviceId, null);
+            deviceId = registration.id();
+            if (registration.isCopy()) {
+                // keeps its own card list, leaves the original's group - see CardAccessState#clearLinks
+                cards.clearLinks();
+                // nor the operator's protection: whoever pasted it could not remove it again
+                breakProtected = false;
+            }
             publishSignalSource(level);
         }
     }

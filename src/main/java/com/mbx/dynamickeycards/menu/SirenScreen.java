@@ -3,12 +3,14 @@ package com.mbx.dynamickeycards.menu;
 import com.mbx.dynamickeycards.DynamicKeycards;
 import com.mbx.dynamickeycards.block.SirenBlockEntity;
 import com.mbx.dynamickeycards.block.SirenMode;
+import com.mbx.dynamickeycards.block.SirenTrigger;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /**
  * Config screen for a siren: the three sound tiers, plus the turn speed and the release delay -
@@ -24,6 +26,14 @@ public class SirenScreen extends AbstractDeviceModeScreen<SirenMenu> {
             ResourceLocation.fromNamespaceAndPath(DynamicKeycards.MOD_ID, "textures/gui/siren_mode.png");
 
     private static final int BOX_X = 70;
+    /**
+     * The trigger pair sits where the other devices keep their number readout, which this layout
+     * moved up into the panel - so it lands clear of the sound tiers with a gap between the two
+     * groups rather than reading as one row of five.
+     */
+    private static final int TRIGGER_X = 70;
+    private static final int TRIGGER_SPACING = 18;
+    private static final int TRIGGER_Y = 75;
     private static final int SPEED_BOX_Y = 24;
     private static final int DELAY_BOX_Y = 42;
 
@@ -62,16 +72,27 @@ public class SirenScreen extends AbstractDeviceModeScreen<SirenMenu> {
         return BACKGROUND;
     }
 
-    /** Order must match {@code SirenMenu#modeSetters()} - the index is the button id. */
+    /**
+     * Order must match {@code SirenMenu#modeSetters()} - the index is the button id. Two separate
+     * choices, laid out as two groups: the sound tiers fill the row's first slots, the trigger
+     * pair sits further along.
+     */
     @Override
     protected List<ModeSpec> modes() {
+        // accept and refusal are a card reader's answers - the same local check the sensor
+        // screen makes on its own reader binding, answerable without leaving this block
+        BooleanSupplier boundToReader = () -> menu.getDevice().getBoundReader() != null;
         return List.of(
-                new ModeSpec(ModeButton.ICON_MUTE, "mute_mode",
+                ModeSpec.inButtonRow(0, ModeButton.ICON_MUTE, "mute_mode",
                         () -> menu.getDevice().getMode() == SirenMode.MUTE),
-                new ModeSpec(ModeButton.ICON_CAUTION, "caution_mode",
+                ModeSpec.inButtonRow(1, ModeButton.ICON_CAUTION, "caution_mode",
                         () -> menu.getDevice().getMode() == SirenMode.CAUTION),
-                new ModeSpec(ModeButton.ICON_EMERGENCY, "emergency_mode",
-                        () -> menu.getDevice().getMode() == SirenMode.EMERGENCY));
+                ModeSpec.inButtonRow(2, ModeButton.ICON_EMERGENCY, "emergency_mode",
+                        () -> menu.getDevice().getMode() == SirenMode.EMERGENCY),
+                new ModeSpec(TRIGGER_X, TRIGGER_Y, ModeButton.ICON_APPROVE, "approve_trigger",
+                        () -> menu.getDevice().getTrigger() == SirenTrigger.APPROVE, boundToReader),
+                new ModeSpec(TRIGGER_X + TRIGGER_SPACING, TRIGGER_Y, ModeButton.ICON_DENY, "deny_trigger",
+                        () -> menu.getDevice().getTrigger() == SirenTrigger.DENY, boundToReader));
     }
 
     /** Order must match {@code SirenMenu#durations()} - the index is the button id's range. */

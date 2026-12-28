@@ -12,11 +12,12 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Shared solid-lit-cuboid box rendering, used by every world-space highlight box this mod draws
- * (the reader/sensor connection-target outline in {@code DKClientEvents}, and the sensor
- * detection-range highlight in {@code SensorRangeClientHandler}) - factored out once both had
+ * (the reader/sensor connection-target outline in {@code DKClientEvents}, the link lines in
+ * {@link LinkLineRenderer}, and the sensor detection-range highlight in {@code SensorRangeClientHandler}) - factored out once both had
  * grown byte-for-byte identical copies of the same vertex-buffering code, each edited to fix the
  * same kind of bug independently of the other.
  */
@@ -79,6 +80,38 @@ public final class BoxRenderUtil {
         bufferCuboidLine(pose, consumer, minX, maxY, maxZ, Direction.EAST, lenX, width, r, g, b, alpha);
         bufferCuboidLine(pose, consumer, maxX, minY, maxZ, Direction.UP, lenY, width, r, g, b, alpha);
         bufferCuboidLine(pose, consumer, maxX, maxY, minZ, Direction.SOUTH, lenZ, width, r, g, b, alpha);
+    }
+
+    /**
+     * The same solid cuboid as one box edge, but between any two points. Built from its corners
+     * rather than by turning the pose, which would turn the fake "up" normal along with it (see
+     * {@link #bufferCuboid}) and shade every line differently depending on where it points.
+     */
+    public static void renderThickLine(PoseStack.Pose pose, VertexConsumer consumer, Vec3 from, Vec3 to, float width,
+                                        float r, float g, float b, float alpha) {
+        Vec3 along = to.subtract(from).normalize();
+        if (along == Vec3.ZERO) {
+            return;
+        }
+        // any direction not parallel to the line does; u, v and the line are right-handed, like
+        // x, y and z, so the faces wind outwards in the same vertex order as an upright cuboid's
+        Vec3 u = (Math.abs(along.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0)).cross(along).normalize().scale(width / 2);
+        Vec3 v = along.cross(u);
+        Vec3[] near = {from.subtract(u).subtract(v), from.add(u).subtract(v), from.add(u).add(v), from.subtract(u).add(v)};
+        Vec3 length = to.subtract(from);
+        for (int i = 0; i < 4; i++) {
+            Vec3 a = near[i];
+            Vec3 c = near[(i + 1) % 4];
+            litQuad(pose, consumer, a, c, c.add(length), a.add(length), r, g, b, alpha);
+        }
+        litQuad(pose, consumer, near[3], near[2], near[1], near[0], r, g, b, alpha);
+        litQuad(pose, consumer, near[0].add(length), near[1].add(length), near[2].add(length), near[3].add(length), r, g, b, alpha);
+    }
+
+    private static void litQuad(PoseStack.Pose pose, VertexConsumer consumer, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3,
+                                 float r, float g, float b, float alpha) {
+        litQuad(pose, consumer, (float) p0.x, (float) p0.y, (float) p0.z, (float) p1.x, (float) p1.y, (float) p1.z,
+                (float) p2.x, (float) p2.y, (float) p2.z, (float) p3.x, (float) p3.y, (float) p3.z, 1, 1, r, g, b, alpha);
     }
 
     /** A thin solid cuboid of cross-section {@code width} running {@code length} from {@code (ox,oy,oz)} toward {@code direction}. */

@@ -4,6 +4,7 @@ import com.mbx.dynamickeycards.registry.DKBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -36,7 +37,8 @@ import java.util.UUID;
  * <p>{@link AdvancedSensorBlockEntity} extends this directly, reusing everything here as its
  * unbound behavior - see that class for what changes once it's bound to a reader.
  */
-public class MotionSensorBlockEntity extends BlockEntity implements LinkDeviceBlockEntity {
+public class MotionSensorBlockEntity extends BlockEntity
+        implements LinkDeviceBlockEntity, AddressableDevice {
 
     /** Same shape as {@link CardReaderBlockEntity#externalHoldUntilGameTime}. */
 
@@ -49,6 +51,12 @@ public class MotionSensorBlockEntity extends BlockEntity implements LinkDeviceBl
      * exactly as it always did.
      */
     private UUID deviceId = UUID.randomUUID();
+    /**
+     * Whether the load in progress found this sensor to be a copy, left here for
+     * {@code AdvancedSensorBlockEntity} to act on - it reads its bindings only after this class's
+     * {@code loadAdditional} has returned. Set afresh by every load, never persisted.
+     */
+    protected boolean loadedAsCopy;
 
     private final WrenchPickupState wrenchPickup = new WrenchPickupState();
     /** Game time an entity was last detected; {@code -1} if none has been detected yet. */
@@ -371,6 +379,17 @@ public class MotionSensorBlockEntity extends BlockEntity implements LinkDeviceBl
         }
     }
 
+    /** Becomes a different device as far as anything listening to it is concerned - see {@link DeviceLinking}. Server-side only. */
+    void renewDeviceId() {
+        if (level instanceof ServerLevel serverLevel) {
+            DeviceIndex index = DeviceIndex.get(serverLevel);
+            index.unregister(deviceId);
+            deviceId = UUID.randomUUID();
+            index.register(deviceId, worldPosition);
+            this.setChanged();
+        }
+    }
+
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
@@ -392,6 +411,25 @@ public class MotionSensorBlockEntity extends BlockEntity implements LinkDeviceBl
         }
     }
 
+    /**
+     * Keeps this device's id out of any item made from it - see {@link DeviceRegistry#stripIdentity}.
+     * Everything else it has configured is copied as normal, bar a range edit still in progress.
+     */
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        DeviceRegistry.stripIdentity(tag);
+        tag.remove("RangeEditMode");
+        tag.remove("EditZone");
+    }
+
+    /** Keeps a spent link target off items cloned from this - see {@link DeviceRegistry#stripBindingComponents}. */
+    @Override
+    protected void collectImplicitComponents(DataComponentMap.Builder components) {
+        super.collectImplicitComponents(components);
+        DeviceRegistry.stripBindingComponents(components);
+    }
+
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
@@ -406,15 +444,28 @@ public class MotionSensorBlockEntity extends BlockEntity implements LinkDeviceBl
         // block - a Create schematic print, most notably. Re-registers unconditionally (not just on
         // a confirmed collision) since onLoad may already have run earlier in that same sequence,
         // before this deviceId was known, registering a since-discarded temporary one instead.
+        loadedAsCopy = false;
         if (level instanceof ServerLevel serverLevel) {
-            // a plain sensor references nothing of its own, so a fresh id is the whole fix
-            deviceId = DeviceRegistry.registerResolvingDuplicate(
+            // a plain sensor references nothing of its own, so a fresh id is the whole fix; an
+            // advanced one does, and reads its own bindings *after* this runs - hence the field
+            DeviceRegistry.Registration registration = DeviceRegistry.registerResolvingDuplicate(
                     this, serverLevel, DeviceIndex.get(serverLevel), deviceId, null);
+            deviceId = registration.id();
+            loadedAsCopy = registration.isCopy();
         }
     }
 
-    private static CompoundTag writeRangeBox(RangeBox box) {
+    /**
+     * Along with the box goes the way the sensor was facing, since the offsets are in world axes:
+     * a schematic or contraption can put the same data back down on a sensor facing elsewhere.
+     */
+    private CompoundTag writeRangeBox(RangeBox box) {
         CompoundTag boxTag = new CompoundTag();
+        BlockState state = getBlockState();
+        if (state.getBlock() instanceof MotionSensorBlock sensor) {
+            boxTag.putString("Facing", sensor.zoneFacing(state).getSerializedName());
+            boxTag.putBoolean("Mirrored", state.getValue(MotionSensorBlock.MIRRORED));
+        }
         boxTag.putInt("MinX", box.minX());
         boxTag.putInt("MaxX", box.maxX());
         boxTag.putInt("MinY", box.minY());
@@ -424,9 +475,29 @@ public class MotionSensorBlockEntity extends BlockEntity implements LinkDeviceBl
         return boxTag;
     }
 
-    private static RangeBox readRangeBox(CompoundTag boxTag) {
-        return new RangeBox(boxTag.getInt("MinX"), boxTag.getInt("MaxX"), boxTag.getInt("MinY"),
+    /**
+     * Turned (and mirrored) to match the way this sensor sits now, then held to what the range editor could have
+     * produced - a schematic file is something a player can edit by hand, and an oversized zone is
+     * an entity scan over that whole volume every tick.
+     */
+    private RangeBox readRangeBox(CompoundTag boxTag) {
+        RangeBox box = new RangeBox(boxTag.getInt("MinX"), boxTag.getInt("MaxX"), boxTag.getInt("MinY"),
                 boxTag.getInt("MaxY"), boxTag.getInt("MinZ"), boxTag.getInt("MaxZ"));
+        BlockState state = getBlockState();
+        // a client takes the server's box as it is: its own config may allow less
+        if (!(state.getBlock() instanceof MotionSensorBlock sensor) || (level != null && level.isClientSide)) {
+            return box;
+        }
+        // null for a zone saved before this was recorded, which can only be taken as it stands
+        Direction savedFacing = Direction.byName(boxTag.getString("Facing"));
+        if (savedFacing != null) {
+            Direction facing = sensor.zoneFacing(state);
+            box = box.turned(savedFacing, facing);
+            if (boxTag.getBoolean("Mirrored") != state.getValue(MotionSensorBlock.MIRRORED)) {
+                box = box.flipped(facing);
+            }
+        }
+        return box.clampedTo(RangeBox.envelopeFor(sensor.openDirection(state)));
     }
 
     @Override
