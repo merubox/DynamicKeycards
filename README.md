@@ -31,7 +31,8 @@ On top of that:
   mode on readers you don't own (creative-only for now).
 - **Estate Keycard** — crafted, then right-click to bind it to you (two-step confirm).
   It then works like a golden keycard, but only on the readers you own — and it keeps
-  working even after you hand it to someone else.
+  working even after you hand it to someone else. If you lose one, void them all
+  at a card duplicator.
 - **Per-card control** — one press in register mode always toggles exactly the card
   you're holding: accepted cards get removed, rejected cards get registered. Related
   copies are never affected. (Member cards are exempt — they're managed only through
@@ -42,14 +43,14 @@ On top of that:
   card.
 - **Sensors** — wall- or ceiling-mounted, in a plain and an advanced tier.
   Hold a continuous redstone signal for as long as something's in range, with a
-  configurable release delay. The advanced tier can bind to a reader (hold it,
+  configurable release delay. The advanced tier can link to a reader (hold it,
   right-click the reader) and trigger that reader remotely for anyone nearby
-  carrying a registered card — its own signal still fires too. It can also bind to
+  carrying a registered card — its own signal still fires too. It can also link to
   another advanced sensor instead, each driving the other, and can be dyed to match
   your build, reset with a gold nugget.
-- **Devices can link to each other** — hold an unplaced reader (or a sensor set to
-  bind) and right-click a reader in register mode to connect them. A reader can be
-  linked to more than one other, and the whole connected group accepts a card the
+- **Devices can link to each other** — hold an unplaced reader (or an advanced
+  sensor) and right-click a reader in register mode to link them. A reader can be
+  linked to more than one other, and the whole linked group accepts a card the
   moment it's registered anywhere in it; everything else about each device stays
   fully independent. Links are stored by device identity, not coordinates, so they
   survive being moved.
@@ -61,16 +62,16 @@ On top of that:
   lands.
 - **Protection** — `/dynamickeycards protect` keeps everyone but operators from removing a
   reader and the devices linked to it.
-- **Transmitter & Receiver** — wireless redstone. A receiver binds to a reader, an
+- **Transmitter & Receiver** — wireless redstone. A receiver links to a reader, an
   advanced sensor, or a transmitter and reproduces that source's signal at its own
   location, at any distance; it can mirror the source live (with an optional release
   delay) or latch on and off with each trigger. A transmitter feeds the other end,
   from wiring alone or from wiring *and* a direct click.
-- **Siren** — a rotating warning light, wired to redstone or bound to a reader,
+- **Siren** — a rotating warning light, wired to redstone or linked to a reader,
   transmitter, or advanced sensor. It turns while its input is live and keeps turning
   for a release delay after; the turn speed and that delay are both adjustable, and
   it lights the ground around it. Three modes: silent, a flat mechanical tone, or a
-  wailing alarm that carries twice as far. Bound to a reader, it can go off on accepted
+  wailing alarm that carries twice as far. Linked to a reader, it can go off on accepted
   cards or on refused ones.
 - **Cards can be worn** — with Curios or Accessories installed, any card goes in the
   necklace slot and is drawn on your chest. Right-click a reader empty-handed and the
@@ -114,12 +115,13 @@ Localized in **7 languages**: English, 한국어, 日本語, Deutsch, Español, 
 | 0.1.2 | Configurable pulse length, reader ownership transfer command |
 | 0.1.3 | Obsidian Card Reader, Create integration (Link Mode + wrench pickup), renewed card textures |
 | 0.1.4 | Pulse length adjustment UI, Link Mode rename, wrench-pickup confirmation step |
-| 0.1.5 | Sensors (wall/ceiling, plain & advanced), advanced-sensor↔reader binding + dyeing, reader-to-reader linking, Mixed Mode |
-| 0.1.6 | Sensor-to-sensor binding, connections survive Create schematics/contraptions, quieter connection sounds |
+| 0.1.5 | Sensors (wall/ceiling, plain & advanced), advanced-sensor↔reader linking + dyeing, reader-to-reader linking, Mixed Mode |
+| 0.1.6 | Sensor-to-sensor linking, links survive Create schematics/contraptions, quieter link sounds |
 | 0.1.7 | Readers can link to more than one other reader, linking requires register mode, link cleanup on break, interruptible register mode, customizable detection range for advanced sensors |
 | 0.1.8 | Transmitter & Receiver, maintenance cards, DK chip, device links stored by identity so they survive schematics and moves, mode-name overhaul |
 | 0.1.9 | Siren, wearable cards (Curios / Accessories necklace slot) |
 | 0.2.0 | Linker with link lines, reader protection command, Create schematics carry cards and settings |
+| 0.2.1 | Resetting lost estate keycards and estate maintenance cards at the Card Duplicator, new linker recipe, removed cards stay removed |
 
 ## Requirements
 

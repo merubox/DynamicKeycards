@@ -16,9 +16,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -145,6 +143,10 @@ public final class DeviceLinking {
             deny(stack, player, level, pos, refusal);
             return;
         }
+        // two readers that shared no cards until now each bring a list of their own, which the other
+        // starts going by at once - worth saying, since cards may open or stop opening for it
+        boolean joinsLists = source instanceof CardReaderBlockEntity reader
+                && target instanceof CardReaderBlockEntity other && !reader.sharesGroupWith(other);
         connect(source, target);
         // a listener has the one link it can have, so there is nothing left to pick it for. The
         // pick isn't handed on to the source instead: the next device clicked would be linked to
@@ -153,7 +155,13 @@ public final class DeviceLinking {
             stack.remove(DKComponents.PICKED_DEVICE.get());
         }
         stack.set(DKComponents.LINKER_FLASH.get(), LinkerFlash.of(true, level.getGameTime()));
-        say(player, firstLeads ? "linker.linked_go_on" : "link_device.linked", ChatFormatting.GREEN);
+        CardAccessState.Tally shared = joinsLists ? ((CardReaderBlockEntity) source).cardAccess().groupTally() : null;
+        if (shared != null && !shared.isEmpty()) {
+            DKMessages.actionBar(player, "dynamickeycards.linker.lists_joined", ChatFormatting.GREEN,
+                    shared.registered(), shared.removed());
+        } else {
+            say(player, firstLeads ? "linker.linked_go_on" : "link_device.linked", ChatFormatting.GREEN);
+        }
         DKSounds.confirm(level, pos);
     }
 
@@ -172,7 +180,11 @@ public final class DeviceLinking {
     @Nullable
     private static String refusalToLink(ServerLevel level, BlockEntity source, BlockEntity target) {
         if (source instanceof CardReaderBlockEntity reader && target instanceof CardReaderBlockEntity other) {
-            return reader.sharesGroupWith(other) ? "linker.already_grouped" : null;
+            // sharing cards through a third reader is no reason to refuse: a second way round is
+            // what keeps a group together when one of its readers goes
+            boolean direct = reader.getLinkedReaders().contains(other.getDeviceId())
+                    && other.getLinkedReaders().contains(reader.getDeviceId());
+            return direct ? "linker.already_linked" : null;
         }
         if (source instanceof AdvancedSensorBlockEntity sensor) {
             // see SignalSource#tryBindReceiverItem: it would be a tap on what the reader guards
@@ -245,7 +257,7 @@ public final class DeviceLinking {
             return;
         }
         if (clicked instanceof CardReaderBlockEntity reader) {
-            leaveGroup(level, reader);
+            unlinkReader(level, reader);
         } else {
             unlinkPeripheral(level, clicked);
         }
@@ -282,24 +294,16 @@ public final class DeviceLinking {
     }
 
     /**
-     * Takes one reader out of its group and leaves the rest of the group whole. Links are pairs, so
-     * a reader in the middle may be all that joins its neighbours - they are linked to each other
-     * instead, or unlinking one door would quietly split the cards of all the others.
+     * Cuts every link this one reader has, and only those - the same as breaking it does. Readers
+     * that were joined only through it end up in separate groups: links are wiring, and none is
+     * drawn here that nobody made. Each side keeps the cards registered at its own readers, and
+     * every removal made while they were together ({@link CardAccessState#revokeInGroup}).
      */
-    private static void leaveGroup(ServerLevel level, CardReaderBlockEntity reader) {
-        List<CardReaderBlockEntity> neighbours = new ArrayList<>();
+    private static void unlinkReader(ServerLevel level, CardReaderBlockEntity reader) {
         for (UUID id : reader.getLinkedReaders()) {
             reader.removeLinkedReader(id);
             if (resolve(level, id) instanceof CardReaderBlockEntity neighbour) {
                 neighbour.removeLinkedReader(reader.getDeviceId());
-                neighbours.add(neighbour);
-            }
-        }
-        for (int i = 1; i < neighbours.size(); i++) {
-            CardReaderBlockEntity first = neighbours.getFirst();
-            if (!first.sharesGroupWith(neighbours.get(i))) {
-                first.addLinkedReader(neighbours.get(i).getDeviceId());
-                neighbours.get(i).addLinkedReader(first.getDeviceId());
             }
         }
     }

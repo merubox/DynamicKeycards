@@ -492,27 +492,26 @@ public class CardReaderBlockEntity extends BlockEntity
         return cards;
     }
 
-    public boolean isRegistered(UUID cardId) {
-        return cards.isRegistered(cardId);
-    }
-
     public void registerCard(UUID cardId) {
         cards.registerCard(cardId);
         this.syncToClient();
-    }
-
-    /** True if any of the given keys is registered. Blocking is checked separately, first. */
-    public boolean isRegisteredAny(Iterable<UUID> keys) {
-        return cards.isRegisteredAny(keys);
     }
 
     public int getRegisteredCount() {
         return cards.registeredCount();
     }
 
-    public void removeCard(UUID cardId) {
-        cards.removeCard(cardId);
+    /** This reader only - see {@link #revokeInGroup} for what removing a card does. */
+    void revokeCard(UUID ownKey) {
+        cards.revokeCard(ownKey);
         this.syncToClient();
+    }
+
+    /** This reader only - see {@link #admitInGroup}. */
+    void unblockCard(UUID ownKey) {
+        if (cards.unblockCard(ownKey)) {
+            this.syncToClient();
+        }
     }
 
     public void clearCards() {
@@ -550,43 +549,14 @@ public class CardReaderBlockEntity extends BlockEntity
         }
     }
 
-    public boolean isBlocked(UUID ownKey) {
-        return cards.isBlocked(ownKey);
+    /** @see CardAccessState#revokeInGroup */
+    public void revokeInGroup(UUID ownKey) {
+        cards.revokeInGroup(ownKey);
     }
 
-    public void blockCard(UUID ownKey) {
-        cards.blockCard(ownKey);
-        this.syncToClient();
-    }
-
-    public void unblockCard(UUID ownKey) {
-        cards.unblockCard(ownKey);
-        this.syncToClient();
-    }
-
-    /** @see CardAccessState#isRegisteredInGroup */
-    public boolean isRegisteredInGroup(UUID key) {
-        return cards.isRegisteredInGroup(key);
-    }
-
-    /** @see CardAccessState#isBlockedInGroup */
-    public boolean isBlockedInGroup(UUID key) {
-        return cards.isBlockedInGroup(key);
-    }
-
-    /** @see CardAccessState#isRegisteredAnyInGroup */
-    public boolean isRegisteredAnyInGroup(Iterable<UUID> keys) {
-        return cards.isRegisteredAnyInGroup(keys);
-    }
-
-    /** @see CardAccessState#removeRegisteredFromGroup */
-    public void removeRegisteredFromGroup(UUID key) {
-        cards.removeRegisteredFromGroup(key);
-    }
-
-    /** @see CardAccessState#unblockInGroup */
-    public void unblockInGroup(UUID key) {
-        cards.unblockInGroup(key);
+    /** @see CardAccessState#admitInGroup */
+    public boolean admitInGroup(ItemStack stack, int limit) {
+        return cards.admitInGroup(stack, limit);
     }
 
     /** @see CardAccessState#clearCardsInGroup */

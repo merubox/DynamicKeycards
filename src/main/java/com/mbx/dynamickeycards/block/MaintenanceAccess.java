@@ -1,7 +1,11 @@
 package com.mbx.dynamickeycards.block;
 
+import com.mbx.dynamickeycards.DKMessages;
+import com.mbx.dynamickeycards.DKSounds;
 import com.mbx.dynamickeycards.item.EstateMaintenanceCardItem;
 import com.mbx.dynamickeycards.item.GoldenMaintenanceCardItem;
+import com.mbx.dynamickeycards.item.OwnerBoundCard;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
@@ -73,11 +77,21 @@ public final class MaintenanceAccess {
         if (readerOwner.equals(player.getUUID())) {
             return true;
         }
-        if (triggerStack.getItem() instanceof EstateMaintenanceCardItem) {
-            UUID cardOwner = EstateMaintenanceCardItem.boundOwner(triggerStack);
-            return cardOwner != null && cardOwner.equals(readerOwner);
+        return triggerStack.getItem() instanceof EstateMaintenanceCardItem
+                && OwnerBoundCard.isMasterFor(triggerStack, readerOwner, player.level());
+    }
+
+    /**
+     * Tells the player they were turned away: {@code key} as a rule, but a void card says that it
+     * is void - to whoever was lent it, it is a master key that simply stopped working.
+     */
+    static void deny(Player player, ItemStack triggerStack, Level level, BlockPos pos, String key) {
+        if (level.isClientSide) {
+            return;
         }
-        return false;
+        boolean isVoid = OwnerBoundCard.markIfVoid(triggerStack, level);
+        DKMessages.actionBar(player, isVoid ? "dynamickeycards.estate.void" : key, ChatFormatting.RED);
+        DKSounds.deny(level, pos);
     }
 
     /**
@@ -85,14 +99,9 @@ public final class MaintenanceAccess {
      * {@code boundSourceId}, whatever that currently happens to point at - the resolution below
      * sorts out whether it's actually a reader). {@code readerId} itself being {@code null}
      * (unbound) always grants access - there's no owner in the relationship to protect. Same for
-     * every other "can't tell" case: {@code readerId} pointing at something other than a reader,
-     * or its chunk being unloaded right now (never force-loaded here - see
-     * {@link #resolveReader}). A reader that resolves but has no owner is <em>not</em> one of
-     * those cases: it is neutral, and {@link #hasAccess} locks it to the golden card. This mod's
-     * own established rule for "can't currently verify" (see {@code ROADMAP.md}'s shared-cache
-     * discussion, "확인 못 함 = 일단 그대로 둠") is to not restrict access over it, not to lock
-     * out an owner just because the far end of a wireless link happens to be out of range right
-     * now.
+     * {@code readerId} pointing at something other than a reader, or at one that no longer exists.
+     * A reader whose chunk isn't loaded is loaded and asked (see {@link #resolveReader}), and one
+     * that resolves but has no owner is neutral: {@link #hasAccess} locks it to the golden card.
      */
     public static boolean hasReaderLinkedAccess(Player player, ItemStack triggerStack, Level level, @Nullable UUID readerId) {
         if (readerId == null || triggerStack.getItem() instanceof GoldenMaintenanceCardItem
@@ -117,20 +126,19 @@ public final class MaintenanceAccess {
     }
 
     /**
-     * Resolves {@code readerId} to its reader, or {@code null} if it doesn't resolve to a live
-     * position right now (its chunk may simply be unloaded - never force-loaded here) or doesn't
-     * actually point at a {@link CardReaderBlockEntity} at all (a receiver's source can just as
-     * easily be a transmitter or an advanced sensor, neither of which this tier applies to).
+     * Resolves {@code readerId} to its reader, or {@code null} if there is none there now or it
+     * doesn't actually point at a {@link CardReaderBlockEntity} at all (a receiver's source can
+     * just as easily be a transmitter or an advanced sensor, neither of which this tier applies to).
+     *
+     * <p>Loads the reader's chunk if need be. Links have no range limit, so a peripheral can easily
+     * be somewhere its reader isn't loaded from, and treating that as "no reader" left it open to
+     * anyone who came by. Only for things a player does now and then, not for every tick.
      *
      * <p>Package-private rather than private because {@link DeviceProtection} resolves a
      * peripheral's link in exactly the same direction, for the same reasons - see its class doc.
      */
     @Nullable
     static CardReaderBlockEntity resolveReader(ServerLevel level, UUID readerId) {
-        BlockPos pos = DeviceIndex.get(level).getPosition(readerId);
-        if (pos == null || !level.isLoaded(pos)) {
-            return null;
-        }
-        return level.getBlockEntity(pos) instanceof CardReaderBlockEntity reader ? reader : null;
+        return DeviceLinking.resolve(level, readerId) instanceof CardReaderBlockEntity reader ? reader : null;
     }
 }

@@ -12,13 +12,14 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * A keycard in one of the 16 vanilla colors. Blank until first registered on a card
  * reader, which stamps it with its own unique {@link DKComponents#CARD_ID}. Duplication
  * forks a card: both sides keep the keys shared so far ({@link DKComponents#INHERITED_KEYS})
  * but each carries a fresh own key afterwards, so registrations never propagate between
- * them. Readers match any carried key; per-card blocking targets the own key only.
+ * them. Which carried key decides at a reader is {@link #opens}.
  */
 public class KeycardItem extends Item {
 
@@ -37,7 +38,7 @@ public class KeycardItem extends Item {
         return stack.getOrDefault(DKComponents.INHERITED_KEYS.get(), List.of());
     }
 
-    /** Own key + inherited keys; empty for a blank card. */
+    /** Every key carried, oldest first and the own key last; empty for a blank card. */
     public static List<UUID> allKeys(ItemStack stack) {
         UUID own = ownKey(stack);
         if (own == null) {
@@ -51,6 +52,28 @@ public class KeycardItem extends Item {
         List<UUID> keys = new ArrayList<>(inherited);
         keys.add(own);
         return keys;
+    }
+
+    /**
+     * Whether a reader with these two lists lets this card through. Keys are looked at newest
+     * first - the own key, then the most recently inherited one - and the first that appears on
+     * either list decides; a key on both is blocked. Going by age is what keeps a removed card
+     * removed after it is duplicated again (its blocked key is merely inherited from then on, but
+     * still newer than whatever opened the reader before), without touching a copy that branched
+     * off before the removal and so never carried the blocked key.
+     */
+    public static boolean opens(ItemStack stack, Predicate<UUID> blocked, Predicate<UUID> registered) {
+        List<UUID> keys = allKeys(stack);
+        for (int i = keys.size() - 1; i >= 0; i--) {
+            UUID key = keys.get(i);
+            if (blocked.test(key)) {
+                return false;
+            }
+            if (registered.test(key)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Fork this card: its current own key becomes inherited and a fresh own key is minted. */

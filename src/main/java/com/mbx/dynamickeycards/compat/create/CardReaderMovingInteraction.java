@@ -4,6 +4,7 @@ import com.mbx.dynamickeycards.DKSounds;
 import com.mbx.dynamickeycards.item.EstateKeycardItem;
 import com.mbx.dynamickeycards.item.GoldenKeycardItem;
 import com.mbx.dynamickeycards.item.KeycardItem;
+import com.mbx.dynamickeycards.item.OwnerBoundCard;
 import com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour;
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.behaviour.MovementContext;
@@ -14,6 +15,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.UUID;
@@ -47,7 +49,7 @@ public class CardReaderMovingInteraction extends MovingInteractionBehaviour {
             return false;
         }
         BlockPos worldPos = BlockPos.containing(context.position);
-        if (!accepts(stack, blockEntityData)) {
+        if (!accepts(stack, blockEntityData, player.level())) {
             DKSounds.deny(player.level(), worldPos);
             return true;
         }
@@ -59,25 +61,17 @@ public class CardReaderMovingInteraction extends MovingInteractionBehaviour {
     }
 
     /** Single-reader check only - {@code CardReaderBlockEntity#accepts}'s own doc explains the full (group-aware) version this simplifies. */
-    private static boolean accepts(ItemStack stack, CompoundTag blockEntityData) {
+    private static boolean accepts(ItemStack stack, CompoundTag blockEntityData, Level level) {
         if (stack.getItem() instanceof GoldenKeycardItem) {
             return true;
         }
         UUID readerOwner = blockEntityData.hasUUID("Owner") ? blockEntityData.getUUID("Owner") : null;
         if (stack.getItem() instanceof EstateKeycardItem) {
-            UUID cardOwner = EstateKeycardItem.boundOwner(stack);
-            return cardOwner != null && cardOwner.equals(readerOwner);
+            return OwnerBoundCard.isMasterFor(stack, readerOwner, level);
         }
-        UUID ownKey = KeycardItem.ownKey(stack);
-        if (ownKey == null || containsUUID(blockEntityData, "Blocked", ownKey)) {
-            return false;
-        }
-        for (UUID key : KeycardItem.allKeys(stack)) {
-            if (containsUUID(blockEntityData, "Cards", key)) {
-                return true;
-            }
-        }
-        return false;
+        return KeycardItem.opens(stack,
+                key -> containsUUID(blockEntityData, "Blocked", key),
+                key -> containsUUID(blockEntityData, "Cards", key));
     }
 
     private static boolean containsUUID(CompoundTag tag, String listKey, UUID id) {

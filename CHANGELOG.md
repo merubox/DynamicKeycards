@@ -4,6 +4,35 @@
 
 All notable changes to Dynamic Keycards are documented here.
 
+## 0.2.1
+
+### Added
+- **Estate keycards and estate maintenance cards can be reset.** If you lose one, right-click a
+  card duplicator twice with a card bound to you to void every estate keycard and estate
+  maintenance card of yours. The one in your hand can be bound again.
+  - A void card stops glowing, and its tooltip and card readers say that it is void.
+- Estate keycard and estate maintenance card tooltips show the owner's name.
+
+### Changed
+- **Unlinking a reader with the linker cuts only that reader's own links.** Readers that were
+  joined only through it are separated, the same as when it is broken.
+- Readers that already share cards through another reader can be linked to each other too, so a
+  group can be joined in a loop.
+- When two readers are linked, a card removed at either one is refused at both. Linking them
+  shows how many registrations and removals they now share.
+- The linker has a new recipe: a DK chip with an iron ingot on each side and a lightning rod
+  in the top right corner.
+
+### Fixed
+- Devices linked to a card reader lost their protection and settings lock while the reader was
+  too far away to be loaded.
+- A removed card could open the reader again after it was duplicated, or after a linked reader
+  was broken.
+  - A card that only opened a reader this way stops working after the update. Register it
+    again if it should still open.
+- A Create Deployer placed by somebody else could be used to make an estate keycard or estate
+  maintenance card in their name.
+
 ## 0.2.0
 
 ### Added

@@ -9,6 +9,8 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.util.Unit;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.List;
@@ -49,6 +51,27 @@ public class DKComponents {
             () -> DataComponentType.<UUID>builder()
                     .persistent(UUIDUtil.CODEC)
                     .networkSynchronized(UUIDUtil.STREAM_CODEC)
+                    .build());
+
+    /** That player's name when the card was bound, for the tooltip. Only ever shown, never compared. */
+    public static final Supplier<DataComponentType<String>> BOUND_OWNER_NAME = COMPONENTS.register("bound_owner_name",
+            () -> DataComponentType.<String>builder()
+                    .persistent(Codec.STRING)
+                    .networkSynchronized(ByteBufCodecs.STRING_UTF8)
+                    .build());
+
+    /** Which issue of {@link #BOUND_OWNER}'s cards this one belongs to - see {@code EstateCardIssues}. Absent counts as 0. */
+    public static final Supplier<DataComponentType<Integer>> BOUND_ISSUE = COMPONENTS.register("bound_issue",
+            () -> DataComponentType.<Integer>builder()
+                    .persistent(Codec.INT)
+                    .networkSynchronized(ByteBufCodecs.VAR_INT)
+                    .build());
+
+    /** Set by the server on a card it has found void, so clients can show it. The card's number is what counts, not this. */
+    public static final Supplier<DataComponentType<Unit>> VOID_CARD = COMPONENTS.register("void_card",
+            () -> DataComponentType.<Unit>builder()
+                    .persistent(Unit.CODEC)
+                    .networkSynchronized(StreamCodec.unit(Unit.INSTANCE))
                     .build());
 
     /**

@@ -2,7 +2,7 @@
 
 [한국어 버전 (Korean version)](MANUAL_KO.md)
 
-For version 0.2.0. Every interaction is a **right-click**; "sneak" means holding Shift.
+For version 0.2.1. Every interaction is a **right-click**; "sneak" means holding Shift.
 
 ---
 
@@ -53,6 +53,8 @@ All item types appear in the **Dynamic Keycards** creative tab. In survival, key
   It does nothing on other players' readers.
 - The binding lives on the card, so it **keeps working after you hand it to someone
   else**. It can't be registered or duplicated.
+- If one is lost or stolen, **reset** your cards at a card duplicator: every estate keycard
+  and estate maintenance card of yours becomes void (see §3).
 
 ### Golden / Estate Maintenance Cards (maintenance tier)
 
@@ -71,8 +73,8 @@ inventory.
 
 | Group | Devices | Who may use the maintenance tier |
 |---|---|---|
-| **Locked** | Card readers, plus peripherals **linked to** one (an advanced sensor bound to a reader, a receiver whose source is a reader) | That reader's **owner**, a **golden maintenance card**, or an **estate maintenance card bound to that same owner**. Someone else's estate card does not work. |
-| **Lock-free** | Transmitters, receivers not tied to a reader, sensors that are unbound or bound to another sensor, the card duplicator | **Anyone** — a wrench or *either* maintenance card opens them. These devices have no owner concept at all. |
+| **Locked** | Card readers, plus peripherals **linked to** one (an advanced sensor, a receiver whose source is a reader) | That reader's **owner**, a **golden maintenance card**, or an **estate maintenance card bound to that same owner**. Someone else's estate card does not work. |
+| **Lock-free** | Transmitters, receivers not tied to a reader, sensors that are unlinked or linked to another sensor, the card duplicator | **Anyone** — a wrench or *either* maintenance card opens them. These devices have no owner concept at all. |
 
 So an estate maintenance card works on **every lock-free device regardless of who it's
 bound to**, and only checks whose card it is on locked ones. Transmitters and receivers are
@@ -146,7 +148,7 @@ Results are audible too: **pass = high bell**, **registered = bright pling**,
 | Standing + bare hand | Nothing | Nothing |
 | Sneaking + bare hand | **Arm register mode** ("Register your keycard") | "Reader not bound to you" (red) |
 | Standing + registered card | **Pass** (signal, no subtitle) | **Pass** |
-| Standing + unregistered/blank card | "Unregistered keycard" (red) | Same |
+| Standing + unregistered/blank card | "Unregistered card" (red) | Same |
 | Sneaking + card | Nothing | Nothing |
 | Standing + golden keycard | **Pass** | **Pass** |
 | Sneaking + golden keycard | **Arm register mode** | **Arm register mode** |
@@ -160,7 +162,7 @@ more than 32 blocks away (configurable, see §11), changes dimension, or logs ou
 through and anybody can register cards or link devices to it, so turn it off when you are done.
 
 > **Gesture principle**: toggling register mode on and off is the **only** gesture that
-> requires sneaking. Everything else — registering/unregistering cards, binding devices,
+> requires sneaking. Everything else — registering/unregistering cards, linking devices,
 > resetting — works standing or sneaking alike. So inside register mode the split is
 > "sneak = leave register mode", "standing = everything else".
 
@@ -188,14 +190,14 @@ bound to that reader's owner**.
   link — the item gets an enchant-glint shimmer and a white message confirms
   it ("Tuned to that device"). Right-click empty air to cancel before placing
   it.
-- Place it: the connection completes ("Connected to the existing device", green),
-  and a white outline highlights the connected reader for as long as you're
-  holding a reader (or sensor) set to connect to it. The same gesture (and the
+- Place it: the link completes ("Linked to the existing device", green),
+  and a white outline highlights the linked reader for as long as you're
+  holding a reader (or sensor) set to link to it. The same gesture (and the
   same register-mode requirement) links an advanced sensor to a reader too —
   see §4.
 - A reader can be linked to more than one other reader - each new link adds to
   the group rather than replacing an existing one. Every reader in the whole
-  connected group (a simple pair, a longer chain, a star, however it's shaped)
+  linked group (a simple pair, a longer chain, a star, however it's shaped)
   accepts a card the moment it's registered **anywhere** in that group, and
   honors a card blocked anywhere in it too - not just its own direct link.
 - Everything else about each reader stays independent: owner, register mode,
@@ -203,7 +205,8 @@ bound to that reader's owner**.
   one specific reader — linking only changes which cards each reader *accepts*,
   not where you manage them.
 - Readers that are already placed are linked and unlinked with a **linker** (see §7).
-  Breaking a linked reader removes it from its former group entirely.
+  Breaking a linked reader removes only its own links; readers that were joined only
+  through it are separated.
 
 ---
 
@@ -234,34 +237,56 @@ pling**, **cancelled = low pling**, **rejected = low bass**.
 
 ### Interaction table
 
+Cards and bare-hand clicks work the same **standing or sneaking**.
+
 **Idle (no source inserted)** — same for everyone
 
 | Action | Result |
 |---|---|
-| Standing + bare hand | Nothing |
-| Sneaking + bare hand | Prompt ("Touch the card to duplicate") |
-| Sneaking + keyed card | **Source touched** — green light starts blinking ("Now touch a blank card") |
-| Sneaking + keyed manager card | **Source touched** — the manager is never re-keyed |
-| Sneaking + blank card | Rejected ("A blank card has nothing to duplicate", red) |
-| Sneaking + member card | Rejected ("Member access cards can't be duplicated", red) |
-| Sneaking + golden keycard | Rejected ("Golden keycards can't be duplicated", red) |
-| Standing + card | Nothing |
+| Bare hand | Prompt ("Touch the card to duplicate") |
+| Keyed card | **Source touched** — green light starts blinking ("Now touch a blank card") |
+| Keyed manager card | **Source touched** — the manager is never re-keyed |
+| Blank card | Rejected ("A blank card has nothing to duplicate", red) |
+| Member card | Rejected ("Member access cards can't be duplicated", red) |
+| Golden keycard | Rejected ("Golden keycards can't be duplicated", red) |
+| Estate keycard / estate maintenance card bound to you | **Reset** (see below) |
 | Any other item | Nothing |
 
 **Copy pending (source inserted, green blinking)**
 
 | Action | Result |
 |---|---|
-| Bare-hand click (standing or sneaking) | Cancel ("Duplication cancelled") |
-| Sneaking + blank card | **Duplication complete** — the blank card becomes a same-color **keycard** (fork copy), or a **member access card** when the source is a manager |
-| Sneaking + blank (unregistered) manager card | **Co-manager** issued (manager source only; otherwise "Only a manager access card can be copied onto a blank manager card", red) |
-| Sneaking + keyed card / member | Rejected ("That card isn't blank", red) — source kept |
-| Sneaking + golden keycard | Rejected ("Golden keycards can't be duplicated", red) — source kept |
-| Standing + card | Nothing |
+| Bare hand | Cancel ("Duplication cancelled") |
+| Blank card | **Duplication complete** — the blank card becomes a same-color **keycard** (fork copy), or a **member access card** when the source is a manager |
+| Blank (unregistered) manager card | **Co-manager** issued (manager source only; otherwise "Only a manager access card can be copied onto a blank manager card", red) |
+| Keyed card / member | Rejected ("That card isn't blank", red) — source kept |
+| Golden keycard | Rejected ("Golden keycards can't be duplicated", red) — source kept |
 | Any other item | Nothing |
 
 A rejection keeps the pending source; after the red flash the light returns to
 blinking green.
+
+### Resetting estate keycards / estate maintenance cards
+If you lose a card, this voids every one of yours that is already out there.
+
+1. Right-click the duplicator with an estate keycard or estate maintenance card bound to you;
+   it asks to confirm (red). Use a maintenance card **standing** — sneaking picks the
+   duplicator up.
+2. Right-click again within 5 seconds to reset. **This can't be undone**, so holding the
+   button down doesn't confirm it.
+3. The card in your hand is unbound again; right-click to bind it.
+
+- **Every** estate keycard and estate maintenance card bound to you is affected, including
+  ones you lent out or left in a chest.
+- If you lost all of them, craft one, bind it, and reset with it.
+- Only **the player a card is bound to** can reset it.
+- A void card stops glowing, says so in red in its tooltip, and can't be bound again. Its owner
+  can right-click a duplicator with it to unbind it.
+- You can't reset while a copy is pending (blinking green).
+
+> **What was done with a card stays after a reset.** Other cards registered with a stolen card,
+> and devices linked with it, are still there. Hold a linker to find and cut link lines you
+> don't recognize, then reset the reader and register your cards again.
 
 ---
 
@@ -285,7 +310,7 @@ ceiling block and is fully symmetric (no facing).
   screen as a reader's signal length — see the Create notes in §9.
 - **No ownership** — anyone can configure or pick one up.
 - Breaking a sensor loses its configuration (range, release delay, and, for the
-  advanced tier, its binding and color too).
+  advanced tier, its link and color too).
 
 ### Adjusting the detection range (advanced sensors only)
 - Right-click a placed advanced sensor with redstone dust to arm range editing — free, no
@@ -309,32 +334,32 @@ ceiling block and is fully symmetric (no facing).
   dust) shows a reminder instead of doing nothing — right-click it with an empty
   hand to reset.
 
-### Advanced sensors: binding to a reader
-- Hold an unplaced advanced sensor and right-click an existing card reader to bind
+### Advanced sensors: linking to a reader
+- Hold an unplaced advanced sensor and right-click an existing card reader to link
   them — same gesture, message flow, and highlight as linking two readers together
   (see §2).
-- Once bound, the sensor's own signal mode and frequency slots are locked — the
+- Once linked, the sensor's own signal mode and frequency slots are locked — the
   reader owns those now. Its own signal length (the release delay above) stays
   independently adjustable, since a proximity sensor and a tap reader are used
   differently enough that they shouldn't share one timing knob.
-- While bound, whenever a nearby player in the sensor's detection zone carries a
+- While linked, whenever a nearby player in the sensor's detection zone carries a
   card the reader would accept — anywhere in their inventory, or worn in the necklace slot —
   the sensor triggers the reader's own accept signal remotely: same sound, same light,
   same redstone, as if physically tapped. The sensor's own local signal fires too,
   on the same detection.
 
-### Advanced sensors: binding to another sensor
-- Hold an unplaced advanced sensor and right-click an existing advanced one to bind
-  them instead — same gesture, message flow, and highlight as binding to a reader
+### Advanced sensors: linking to another sensor
+- Hold an unplaced advanced sensor and right-click an existing advanced one to link
+  them instead — same gesture, message flow, and highlight as linking to a reader
   above.
-- The binding is mutual: placing it points both sensors at each other, so each one's
+- The link is mutual: placing it points both sensors at each other, so each one's
   own detection also drives the other's signal.
-- A sensor can only be bound to one thing at a time (a reader, or another sensor —
+- A sensor can only be linked to one thing at a time (a reader, or another sensor —
   never both), on either end of the relationship. Right-clicking a sensor that's
-  already bound to something refuses with a message rather than replacing its
-  existing connection.
-- Left unbound, an advanced sensor works exactly like the plain one in every way -
-  this applies regardless of which kind of binding (reader or sensor) it's left
+  already linked to something refuses with a message rather than replacing its
+  existing link.
+- Left unlinked, an advanced sensor works exactly like the plain one in every way -
+  this applies regardless of which kind of link (reader or sensor) it's left
   without.
 
 ### Dyeing (advanced sensors only)
@@ -365,14 +390,14 @@ walls, and ceilings.
 - **They have no owner.** Unlike readers, they carry no lock or binding: anyone may open
   their config screen and pick them up. The one exception is a receiver whose source is a
   **reader** — it inherits that reader's lock (see the maintenance-tier table in §1).
-- **Binding happens before placement**: hold an unplaced receiver and right-click whatever
+- **Linking happens before placement**: hold an unplaced receiver and right-click whatever
   it should listen to; it is tuned to that device (white subtitle "Tuned to that device",
   and the item gains an enchant shimmer). Placing it then completes the link.
 - A receiver may take as its source a **transmitter**, a **card reader**, or an **advanced
-  sensor**. Binding to a reader requires that reader to be in **register mode** — the
+  sensor**. Linking to a reader requires that reader to be in **register mode** — the
   owner's consent step, the same rule as reader-to-reader linking in §2. Transmitters and
   sensors have no lock, so they need no such step.
-- While holding a bound device, its target is shown with a **white outline highlight**.
+- While holding a linked device, its target is shown with a **white outline highlight**.
 
 ### Transmitter (the sending end)
 A transmitter **relays without interpreting** — all shaping of the signal (duration,
@@ -412,16 +437,16 @@ maintenance card works.
 ## 6. Siren
 
 A **Siren** is a rotating warning light. It turns for as long as a redstone signal reaches
-it, or for as long as a device it was bound to is running — either input is enough by
+it, or for as long as a device it is linked to is running — either input is enough by
 itself.
 
 ### Basics
 - **It has no owner.** Like the transmitter and receiver it carries no lock of its own; a
-  siren bound to a **reader** inherits that reader's lock (see the maintenance-tier table
+  siren linked to a **reader** inherits that reader's lock (see the maintenance-tier table
   in §1).
-- **Binding happens before placement**, exactly as with a receiver: hold an unplaced siren
-  and right-click a card reader, a transmitter, or an advanced sensor. Binding to a reader
-  requires that reader to be in **register mode**. Binding is optional — a siren wired to
+- **Linking happens before placement**, exactly as with a receiver: hold an unplaced siren
+  and right-click a card reader, a transmitter, or an advanced sensor. Linking to a reader
+  requires that reader to be in **register mode**. Linking is optional — a siren wired to
   plain redstone needs none of it.
 - It lights the ground around it while it turns.
 - It mounts on floors, walls and ceilings.
@@ -489,7 +514,12 @@ still be tuned in your hand first, as described in the sections above.
   should all link to. It stays selected after each link, so just keep clicking. Your
   own reader stays usable even after its register mode ends; with somebody else's, it has to
   stay on until you are done.
-- A device that is already linked to something has to be unlinked first. An advanced sensor
+- Linking two readers makes them share their registrations and removals, and tells you how
+  many there are. A card registered on one side but **removed on the other is refused**;
+  register it again to keep using it.
+- Readers of the same group can be linked to each other as well. Joined in a loop, the group
+  stays together when one of them is gone.
+- A device other than a reader that is already linked to something has to be unlinked first. An advanced sensor
   linked to a reader can't be listened to by receivers and sirens — link those to the
   reader itself.
 
@@ -501,8 +531,10 @@ still be tuned in your hand first, as described in the sections above.
 - An advanced sensor taken off a reader keeps its settings and **detects nothing until it is
   linked again**. To use it on its own, pick it up and place it anew. A siren keeps its
   settings too, and still answers to plain redstone.
-- A reader taken out of a group stops sharing cards with it. The rest of the group stays
-  together.
+- Unlinking a reader cuts **every line it has**. Readers that were joined only through it
+  are separated from each other too.
+- Afterwards each reader accepts only the cards **registered at that reader or at one it is
+  still linked to**. A card removed while they were linked stays refused on both sides.
 
 ### Link lines
 While a linker is in either hand, a line is drawn between every two linked devices within
@@ -549,7 +581,7 @@ gold ingot – hopper – gold ingot / redstone – DK chip – redstone / obsid
 (empty) – red stained glass – (empty) / red stained glass – redstone lamp – red stained glass / iron ingot – DK chip – iron ingot
 
 ### Linker
-(empty) – (empty) – lightning rod / (empty) – DK chip – (empty) / iron ingot – (empty) – (empty)
+(empty) – iron ingot – lightning rod / iron ingot – DK chip – iron ingot / (empty) – iron ingot – (empty)
 
 ### Transmitter / Receiver
 - **Transmitter**: (empty) – lightning rod – (empty) / gold ingot – DK chip – gold ingot / (empty) – paper – (empty)
@@ -600,7 +632,7 @@ preserved across the swap.**
     Redstone Link transmitter) that let the device's accept signal transmit
     wirelessly over a Redstone Link network. A reader's signal mode picks how:
     **Reader-Only Mode** (physical redstone only — shown as **Sensor-Only Mode** on an
-    unbound sensor), **Link-Only Mode** (wireless only), or **Simultaneous Mode** (both
+    unlinked sensor), **Link-Only Mode** (wireless only), or **Simultaneous Mode** (both
     physical and wireless at once).
   - The number display in that same screen shows the device's current **signal
     length**. Hold right-click on it for a moment to open an adjustment scale —
@@ -613,8 +645,8 @@ preserved across the swap.**
     breaking it normally, reusing the block's own break sound and particles for the
     pickup. For a reader, this is owner-only; a non-owner gets the usual "not bound
     to you" response. Sensors have no owner, so anyone can pick one up.
-  - A bound advanced sensor has its signal mode/frequency slots locked (the reader
-    it's bound to owns those) — only its own signal length stays adjustable there.
+  - A linked advanced sensor has its signal mode/frequency slots locked (the reader
+    it's linked to owns those) — only its own signal length stays adjustable there.
   - **Schematics** carry a device's registered cards and settings (see §7). An adjusted
     detection range turns and mirrors along with the schematic.
   - Optional — a device behaves as it always has when Create isn't installed.
@@ -658,7 +690,8 @@ recipes (and back, via recipe-tree lookups on the cards).
 - `sensorMaxSideReach` (default 1) — how many blocks it can be extended to each side. Up to 16.
   Lowering either value shrinks larger ranges the next time their chunk loads.
 - `allowKeycardDuplication` (default true) — when set to false, the card duplicator refuses to
-  copy keycards. Issuing member and co-manager cards from a manager access card still works.
+  copy keycards. Issuing member and co-manager cards from a manager access card still works,
+  and so does resetting estate keycards and estate maintenance cards.
 
 **Command:**
 - `/dynamickeycards transfer <player>` — while looking at one of your readers, hands
@@ -666,8 +699,8 @@ recipes (and back, via recipe-tree lookups on the cards).
   Operators (permission level 2) can transfer any reader.
 - `/dynamickeycards release` — clears the owner of the reader you're looking at, leaving
   it neutral. Registrations are kept. On a neutral reader, arming register mode and
-  managing cards is possible only with the golden cards; passing works as before for
-  anyone holding a registered card. Usable on your own readers, and on any reader as an
+  managing cards takes a golden keycard, and changing settings or picking it up takes a
+  golden maintenance card; passing works as before for anyone holding a registered card. Usable on your own readers, and on any reader as an
   operator. **Only an operator can undo it** — with no owner set, nobody counts as the
   owner, so reassigning one with `transfer` needs operator permission.
 - `/dynamickeycards protect` — while looking at a reader, protects it and every device linked

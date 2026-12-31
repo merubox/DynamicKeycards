@@ -168,11 +168,7 @@ public class ReceiverBlock extends FaceAttachedHorizontalDirectionalBlock implem
             return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         }
         if (!MaintenanceAccess.hasReaderLinkedAccess(player, stack, level, receiver.getBoundSource())) {
-            if (!level.isClientSide) {
-                player.displayClientMessage(
-                        Component.translatable("dynamickeycards.link_device.maintenance_denied").withStyle(ChatFormatting.RED), true);
-                DKSounds.deny(level, pos);
-            }
+            MaintenanceAccess.deny(player, stack, level, pos, "dynamickeycards.link_device.maintenance_denied");
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
         if (player.isShiftKeyDown()) {

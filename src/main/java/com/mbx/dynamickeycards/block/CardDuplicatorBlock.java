@@ -11,6 +11,7 @@ import com.mbx.dynamickeycards.item.CrewMemberKeycardItem;
 import com.mbx.dynamickeycards.item.EstateKeycardItem;
 import com.mbx.dynamickeycards.item.GoldenKeycardItem;
 import com.mbx.dynamickeycards.item.KeycardItem;
+import com.mbx.dynamickeycards.item.OwnerBoundCard;
 import com.mbx.dynamickeycards.registry.DKComponents;
 import com.mbx.dynamickeycards.registry.DKItems;
 import net.minecraft.ChatFormatting;
@@ -59,6 +60,10 @@ import java.util.UUID;
  * copy (solid green). A bare-hand click prompts, or cancels an in-progress copy.
  * Rejected inputs (golden keycards, blank sources, non-blank targets) flash red for
  * {@link #DENIED_TICKS}; a pending source survives the flash. Emits no redstone.
+ *
+ * <p>Estate cards can't be copied. Presenting one here is how its player resets them instead:
+ * every estate card bound to them is voided, and the one presented is left ready to bind again -
+ * see {@link #resetEstateCards}.
  */
 public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock implements EntityBlock, WrenchPickupBlock {
 
@@ -133,7 +138,7 @@ public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock 
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         if (stack.is(Tags.Items.TOOLS_WRENCH) || MaintenanceAccess.isMaintenanceCard(stack)) {
-            return maintenanceInteract(state, level, pos, player);
+            return maintenanceInteract(stack, state, level, pos, player);
         }
         if (player.isSpectator() || !(stack.getItem() instanceof KeycardItem)
                 || !(level.getBlockEntity(pos) instanceof CardDuplicatorBlockEntity duplicator)) {
@@ -153,9 +158,10 @@ public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock 
      * A wrench or either maintenance card, sneaking: picks the duplicator up after a
      * confirming second click. No owner concept here (never has been) - unlike the reader,
      * anyone can pick this up, same as the sensors/transmitter/receiver. Standing is refused -
-     * there's no config UI to open, this block has no settings.
+     * there's no config UI to open, this block has no settings - except for a bound estate
+     * maintenance card, which is reset like an estate keycard.
      */
-    private ItemInteractionResult maintenanceInteract(BlockState state, Level level, BlockPos pos, Player player) {
+    private ItemInteractionResult maintenanceInteract(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player) {
         if (!(level.getBlockEntity(pos) instanceof CardDuplicatorBlockEntity duplicator)) {
             return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         }
@@ -163,8 +169,16 @@ public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock 
             // refused rather than passed on to the empty-hand path: that path cancels a pending
             // source, so simply holding a wrench and right-clicking used to throw away the card
             // already presented. A pending source survives this flash - see tick().
+            DuplicatorMode mode = state.getValue(MODE);
+            if (mode == DuplicatorMode.COMPLETE || mode == DuplicatorMode.DENIED) {
+                return ItemInteractionResult.CONSUME;
+            }
             if (!level.isClientSide) {
-                deny(state, level, pos, player, "not_keycard");
+                if (OwnerBoundCard.boundOwner(stack) != null && duplicator.getSourceKeys() == null) {
+                    resetEstateCards(stack, state, level, pos, player, duplicator);
+                } else {
+                    deny(state, level, pos, player, "not_keycard");
+                }
             }
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
@@ -182,11 +196,47 @@ public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock 
         if (stack.getItem() instanceof GoldenKeycardItem) {
             this.deny(state, level, pos, player, "golden");
         } else if (stack.getItem() instanceof EstateKeycardItem) {
-            this.deny(state, level, pos, player, "estate");
+            if (OwnerBoundCard.boundOwner(stack) != null && duplicator.getSourceKeys() == null) {
+                resetEstateCards(stack, state, level, pos, player, duplicator);
+            } else {
+                this.deny(state, level, pos, player, "estate");
+            }
         } else if (duplicator.getSourceKeys() == null) {
             takeSource(stack, state, level, pos, player, duplicator);
         } else {
             applyToTarget(stack, state, level, pos, player, hand, duplicator);
+        }
+    }
+
+    /**
+     * The answer to a lost estate card. Voids every card bound to the player presenting one, and
+     * returns that card to how it was crafted, so a single card is enough to start over. Only for
+     * that player: anyone else could otherwise cut an owner off with a card they were lent.
+     *
+     * <p>A card that is void already just gets wiped, with nothing to confirm - the cards issued
+     * since stay good.
+     */
+    private void resetEstateCards(ItemStack stack, BlockState state, Level level, BlockPos pos,
+                                  Player player, CardDuplicatorBlockEntity duplicator) {
+        boolean isVoid = OwnerBoundCard.markIfVoid(stack, level);
+        if (!player.getUUID().equals(OwnerBoundCard.boundOwner(stack)) || player.isFakePlayer()) {
+            deny(state, level, pos, player, "reset_not_owner");
+        } else if (isVoid) {
+            OwnerBoundCard.unbind(stack);
+            finish(state, level, pos, player, "reset_wiped");
+        } else {
+            switch (duplicator.tapReset(player, level.getGameTime())) {
+                case ASK -> {
+                    message(player, "reset_confirm", ChatFormatting.RED);
+                    DKSounds.deny(level, pos);
+                }
+                case CONFIRM -> {
+                    OwnerBoundCard.voidAll(level.getServer(), player.getUUID());
+                    OwnerBoundCard.unbind(stack);
+                    finish(state, level, pos, player, "reset_complete");
+                }
+                case HELD -> { }
+            }
         }
     }
 
@@ -247,11 +297,15 @@ public class CardDuplicatorBlock extends FaceAttachedHorizontalDirectionalBlock 
 
     private void complete(BlockState state, Level level, BlockPos pos, Player player, CardDuplicatorBlockEntity duplicator) {
         duplicator.setSourceKeys(null);
+        finish(state, level, pos, player, "complete");
+    }
+
+    private void finish(BlockState state, Level level, BlockPos pos, Player player, String key) {
         setMode(level, pos, state, DuplicatorMode.COMPLETE);
         level.scheduleTick(pos, this, COMPLETE_TICKS);
         level.playSound(null, pos, SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.BLOCKS, 0.3f, 1.2f);
         DKSounds.accept(level, pos);
-        message(player, "complete", ChatFormatting.GREEN);
+        message(player, key, ChatFormatting.GREEN);
     }
 
     private void deny(BlockState state, Level level, BlockPos pos, Player player, String key) {

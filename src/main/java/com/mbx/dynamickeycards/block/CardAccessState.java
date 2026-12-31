@@ -3,6 +3,7 @@ package com.mbx.dynamickeycards.block;
 import com.mbx.dynamickeycards.item.EstateKeycardItem;
 import com.mbx.dynamickeycards.item.GoldenKeycardItem;
 import com.mbx.dynamickeycards.item.KeycardItem;
+import com.mbx.dynamickeycards.item.OwnerBoundCard;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
@@ -42,7 +43,7 @@ final class CardAccessState {
     /** The reader whose access this is - needed to walk out to its linked group, see {@link #linkedGroup}. */
     private final CardReaderBlockEntity reader;
     private final Set<UUID> registeredCards = new HashSet<>();
-    /** Own keys of individually blocked cards — the block always beats the allow list. */
+    /** Keys of removed cards - see {@link KeycardItem#opens} for how the two lists combine. */
     private final Set<UUID> blockedCards = new HashSet<>();
     /**
      * Other readers this one shares registered/blocked cards with (see {@link #accepts}) - each entry added on both ends when one reader is
@@ -70,30 +71,12 @@ final class CardAccessState {
 
     // ---- Registrations ----
 
-    boolean isRegistered(UUID cardId) {
-        return registeredCards.contains(cardId);
-    }
-
-    /** True if any of the given keys is registered. Blocking is checked separately, first. */
-    boolean isRegisteredAny(Iterable<UUID> keys) {
-        for (UUID key : keys) {
-            if (registeredCards.contains(key)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     int registeredCount() {
         return registeredCards.size();
     }
 
     void registerCard(UUID cardId) {
         registeredCards.add(cardId);
-    }
-
-    void removeCard(UUID cardId) {
-        registeredCards.remove(cardId);
     }
 
     /**
@@ -125,16 +108,15 @@ final class CardAccessState {
 
     // ---- Blocks ----
 
-    boolean isBlocked(UUID ownKey) {
-        return blockedCards.contains(ownKey);
-    }
-
-    void blockCard(UUID ownKey) {
+    /** Takes a card off the allow list and records the removal. */
+    void revokeCard(UUID ownKey) {
+        registeredCards.remove(ownKey);
         blockedCards.add(ownKey);
     }
 
-    void unblockCard(UUID ownKey) {
-        blockedCards.remove(ownKey);
+    /** @return whether anything actually changed, so the caller knows whether to sync. */
+    boolean unblockCard(UUID ownKey) {
+        return blockedCards.remove(ownKey);
     }
 
     // ---- Linked readers ----
@@ -234,53 +216,76 @@ final class CardAccessState {
         return linkedGroup().contains(other);
     }
 
+    /** How many registrations and removals a group goes by. Keys, not cards: that is all a reader knows. */
+    record Tally(int registered, int removed) {
+
+        boolean isEmpty() {
+            return registered == 0 && removed == 0;
+        }
+    }
+
+    /** Each key once, however many readers have it; one both registered and removed counts as removed, as it does at the door. */
+    Tally groupTally() {
+        Set<UUID> registered = new HashSet<>();
+        Set<UUID> removed = new HashSet<>();
+        for (CardReaderBlockEntity linked : linkedGroup()) {
+            registered.addAll(linked.cardAccess().registeredCards);
+            removed.addAll(linked.cardAccess().blockedCards);
+        }
+        registered.removeAll(removed);
+        return new Tally(registered.size(), removed.size());
+    }
+
     /**
-     * Whether {@code key} is registered anywhere in this reader's linked group (see
-     * {@link #linkedGroup}), not just here - what {@code CardReaderBlock#useItemOn}'s register-mode
-     * tap should check before deciding to register vs. remove, so tapping a card that's already
-     * registered via a linked reader is recognized as "already has access" instead of silently
-     * registering a second, redundant local copy here too.
-     */
-    boolean isRegisteredInGroup(UUID key) {
-        return isRegisteredAnyIn(List.of(key), linkedGroup());
-    }
-
-    /** Same as {@link #isRegisteredInGroup}, for {@link #isBlocked}. */
-    boolean isBlockedInGroup(UUID key) {
-        return isBlockedIn(key, linkedGroup());
-    }
-
-    /** Same as {@link #isRegisteredInGroup}, for {@link #isRegisteredAny}. */
-    boolean isRegisteredAnyInGroup(Iterable<UUID> keys) {
-        return isRegisteredAnyIn(keys, linkedGroup());
-    }
-
-    /**
-     * Removes {@code key} from wherever it's actually stored across this reader's linked group -
-     * not just here. {@link #removeCard} alone would leave a stale registration on whichever
-     * reader the card was originally registered on, so revoking from a different reader in the
-     * same group would silently not take.
+     * Shuts one card out of the whole linked group: off every allow list, onto every block list.
+     * The removal is written on every reader, not just the tapped one, so it survives that reader
+     * being broken or unlinked - and written even when no other key would let the card in, so it
+     * also holds against a reader that is linked in later with the card still registered.
      *
-     * <p>The three group mutators below go through each reader's own block entity rather than
-     * straight to its {@code CardAccessState}: only the block entity syncs the result to the
-     * client, and a reader whose list changed without syncing would keep showing the old one.
-     * The read-only walks above have no such need and reach into the state directly.
+     * <p>The group mutators go through each reader's own block entity rather than straight to its
+     * {@code CardAccessState}: only the block entity syncs the result to the client, and a reader
+     * whose list changed without syncing would keep showing the old one. The read-only walks have
+     * no such need and reach into the state directly.
      */
-    void removeRegisteredFromGroup(UUID key) {
+    void revokeInGroup(UUID ownKey) {
         for (CardReaderBlockEntity linked : linkedGroup()) {
-            linked.removeCard(key);
-        }
-    }
-
-    /** Same as {@link #removeRegisteredFromGroup}, for {@link #unblockCard}. */
-    void unblockInGroup(UUID key) {
-        for (CardReaderBlockEntity linked : linkedGroup()) {
-            linked.unblockCard(key);
+            linked.revokeCard(ownKey);
         }
     }
 
     /**
-     * Same as {@link #removeRegisteredFromGroup}, for {@link #clear} - and for the same reason. A
+     * Lets one card in, the counterpart of {@link #revokeInGroup}: lifts its removal across the
+     * group, and registers its own key here if that alone doesn't open the reader. A card without
+     * a key yet (a blank crew manager) gets one.
+     *
+     * @param limit how many registrations this reader may hold
+     * @return false, with nothing changed, if a new registration is needed and there is no room -
+     *         checked before anything is lifted
+     */
+    boolean admitInGroup(ItemStack stack, int limit) {
+        Set<CardReaderBlockEntity> group = linkedGroup();
+        UUID ownKey = KeycardItem.ownKey(stack);
+        boolean opensOnceLifted = KeycardItem.opens(stack,
+                key -> !key.equals(ownKey) && isBlockedIn(key, group), key -> isRegisteredIn(key, group));
+        if (!opensOnceLifted && registeredCount() >= limit) {
+            return false;
+        }
+        if (ownKey == null) {
+            KeycardItem.rekey(stack);
+            reader.registerCard(KeycardItem.ownKey(stack));
+            return true;
+        }
+        for (CardReaderBlockEntity linked : group) {
+            linked.unblockCard(ownKey);
+        }
+        if (!opensOnceLifted) {
+            reader.registerCard(ownKey);
+        }
+        return true;
+    }
+
+    /**
+     * Same as {@link #revokeInGroup}, for {@link #clear} - and for the same reason. A
      * group shares one combined accept list, so wiping only this reader's own two lists leaves
      * every card registered on a linked reader still passing here: the reset visibly doesn't take.
      * Wipes the whole group, exactly as revoking a single card already did.
@@ -326,33 +331,28 @@ final class CardAccessState {
             return true;
         }
         if (stack.getItem() instanceof EstateKeycardItem) {
-            UUID cardOwner = EstateKeycardItem.boundOwner(stack);
-            return cardOwner != null && cardOwner.equals(reader.getOwner());
+            return OwnerBoundCard.isMasterFor(stack, reader.getOwner(), reader.getLevel());
         }
         if (!(stack.getItem() instanceof KeycardItem)) {
             return false;
         }
-        UUID ownKey = KeycardItem.ownKey(stack);
-        if (ownKey == null || isBlockedIn(ownKey, group)) {
-            return false;
-        }
-        return isRegisteredAnyIn(KeycardItem.allKeys(stack), group);
+        return KeycardItem.opens(stack, key -> isBlockedIn(key, group), key -> isRegisteredIn(key, group));
     }
 
-    /** {@link #isBlocked}, but honoring every reader in {@code group} - see {@link #linkedGroup}. */
-    private static boolean isBlockedIn(UUID ownKey, Set<CardReaderBlockEntity> group) {
+    /** Whether any reader in {@code group} has {@code key} on its block list - see {@link #linkedGroup}. */
+    private static boolean isBlockedIn(UUID key, Set<CardReaderBlockEntity> group) {
         for (CardReaderBlockEntity linked : group) {
-            if (linked.cardAccess().isBlocked(ownKey)) {
+            if (linked.cardAccess().blockedCards.contains(key)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** {@link #isRegisteredAny}, but honoring every reader in {@code group} - see {@link #linkedGroup}. */
-    private static boolean isRegisteredAnyIn(Iterable<UUID> keys, Set<CardReaderBlockEntity> group) {
+    /** Same as {@link #isBlockedIn}, for the allow list. */
+    private static boolean isRegisteredIn(UUID key, Set<CardReaderBlockEntity> group) {
         for (CardReaderBlockEntity linked : group) {
-            if (linked.cardAccess().isRegisteredAny(keys)) {
+            if (linked.cardAccess().registeredCards.contains(key)) {
                 return true;
             }
         }

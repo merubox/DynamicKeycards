@@ -1,5 +1,6 @@
 package com.mbx.dynamickeycards.recipe;
 
+import com.mbx.dynamickeycards.item.OwnerBoundCard;
 import com.mbx.dynamickeycards.registry.DKComponents;
 import com.mbx.dynamickeycards.registry.DKRecipes;
 import com.mojang.serialization.Codec;
@@ -17,7 +18,6 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.CraftingInput;
 
-import java.util.UUID;
 
 /**
  * A shapeless recipe that carries {@link DKComponents#BOUND_OWNER} from its input to its result -
@@ -48,7 +48,7 @@ public class MaintenanceCardSwapRecipe extends ShapelessRecipe {
     }
 
     /**
-     * The plain shapeless result, plus the bound owner of whichever input actually carried one.
+     * The plain shapeless result, plus the binding of whichever input actually carried one.
      * Scans every slot rather than assuming slot 0 - these recipes have a single ingredient, but
      * the crafting grid it sits in may place it anywhere.
      */
@@ -56,9 +56,8 @@ public class MaintenanceCardSwapRecipe extends ShapelessRecipe {
     public ItemStack assemble(CraftingInput input, HolderLookup.Provider registries) {
         ItemStack assembled = super.assemble(input, registries);
         for (int i = 0; i < input.size(); i++) {
-            UUID owner = input.getItem(i).get(DKComponents.BOUND_OWNER.get());
-            if (owner != null) {
-                assembled.set(DKComponents.BOUND_OWNER.get(), owner);
+            if (OwnerBoundCard.boundOwner(input.getItem(i)) != null) {
+                OwnerBoundCard.copyBinding(input.getItem(i), assembled);
                 break;
             }
         }

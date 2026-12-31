@@ -28,10 +28,9 @@ import java.util.UUID;
  * outwards, which is the same direction {@link MaintenanceAccess#hasReaderLinkedAccess} already
  * resolves in.
  *
- * <p>A peripheral whose link can't be resolved right now (its reader's chunk unloaded, its bound
- * source pointing at a transmitter rather than a reader) is simply not protected - the same
- * "can't currently verify, don't restrict" rule the maintenance tier follows, and the safe
- * direction here too: an unloaded reader means nobody is standing next to it either.
+ * <p>A peripheral linked to no reader (its bound source a transmitter, say) is not protected. One
+ * whose reader merely isn't loaded is: the reader gets loaded to be asked, since a peripheral can be
+ * any distance from it - see {@link MaintenanceAccess#resolveReader}.
  */
 public final class DeviceProtection {
 
@@ -47,6 +46,16 @@ public final class DeviceProtection {
     public static boolean isProtected(ServerLevel level, BlockPos pos) {
         CardReaderBlockEntity reader = governingReader(level, pos);
         return reader != null && reader.isBreakProtected();
+    }
+
+    /**
+     * {@link #isProtected} for a tooltip, which asks several times a second for as long as somebody
+     * looks: never loads a chunk, so a device whose reader isn't loaded reads as unprotected.
+     */
+    public static boolean isProtectedIfLoaded(ServerLevel level, BlockPos pos) {
+        UUID readerId = linkedReaderId(level.getBlockEntity(pos));
+        BlockPos readerPos = readerId == null ? null : DeviceIndex.get(level).getPosition(readerId);
+        return (readerPos == null || level.isLoaded(readerPos)) && isProtected(level, pos);
     }
 
     /**

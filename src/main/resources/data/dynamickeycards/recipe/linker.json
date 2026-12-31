@@ -13,9 +13,9 @@
     }
   },
   "pattern": [
-    "  L",
-    " K ",
-    "I  "
+    " IL",
+    "IKI",
+    " I "
   ],
   "result": {
     "count": 1,

@@ -1,5 +1,6 @@
 package com.mbx.dynamickeycards.block;
 
+import com.mbx.dynamickeycards.DKMessages;
 import com.mbx.dynamickeycards.DKNetwork;
 
 import com.mojang.serialization.MapCodec;
@@ -12,6 +13,7 @@ import com.mbx.dynamickeycards.item.CrewMemberKeycardItem;
 import com.mbx.dynamickeycards.item.EstateKeycardItem;
 import com.mbx.dynamickeycards.item.GoldenKeycardItem;
 import com.mbx.dynamickeycards.item.KeycardItem;
+import com.mbx.dynamickeycards.item.OwnerBoundCard;
 import com.mbx.dynamickeycards.item.LinkedReaderBlockItem;
 import com.mbx.dynamickeycards.item.SourceBindableItem;
 import com.mbx.dynamickeycards.registry.DKBlockEntities;
@@ -77,6 +79,9 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
 
     /** How long the red "denied" light stays on. */
     public static final int DENIED_TICKS = 20;
+
+    private static final String UNREGISTERED_CARD = "dynamickeycards.card_reader.unregistered_card";
+    private static final String VOID_CARD = "dynamickeycards.estate.void";
 
     protected static final VoxelShape FLOOR_X_SHAPE = Block.box(3, 0, 5, 13, 2, 11);
     protected static final VoxelShape FLOOR_Z_SHAPE = Block.box(5, 0, 3, 11, 2, 13);
@@ -242,10 +247,7 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
             return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         }
         if (!MaintenanceAccess.hasAccess(player, stack, reader.getOwner())) {
-            if (!level.isClientSide) {
-                message(player, "not_bound", ChatFormatting.RED);
-                DKSounds.deny(level, pos);
-            }
+            MaintenanceAccess.deny(player, stack, level, pos, "dynamickeycards.card_reader.not_bound");
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
         if (player.isShiftKeyDown()) {
@@ -344,20 +346,22 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
             this.acceptPulse(state, level, pos, player);
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
-        return denyUnregisteredCard(state, level, pos, player);
+        return denyCard(state, level, pos, player, UNREGISTERED_CARD);
     }
 
-    /** A matching estate card is a master key here; an unbound one, or one bound elsewhere, is just denied. */
+    /** A matching estate card is a master key here; an unbound one, or one bound elsewhere, is just denied. A void one says so. */
     private ItemInteractionResult estateKeycardInteract(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                                         Player player, boolean sneaking, CardReaderBlockEntity reader) {
-        UUID cardOwner = EstateKeycardItem.boundOwner(stack);
-        if (cardOwner != null && cardOwner.equals(reader.getOwner())) {
+        if (OwnerBoundCard.isMasterFor(stack, reader.getOwner(), level)) {
             return masterKeyInteract(state, level, pos, player, sneaking, reader);
+        }
+        if (OwnerBoundCard.markIfVoid(stack, level)) {
+            return denyCard(state, level, pos, player, VOID_CARD);
         }
         if (sneaking) {
             return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         }
-        return denyUnregisteredCard(state, level, pos, player);
+        return denyCard(state, level, pos, player, UNREGISTERED_CARD);
     }
 
     /**
@@ -371,7 +375,6 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
      */
     private void toggleCardRegistration(ItemStack stack, Level level, BlockPos pos, Player player,
                                         InteractionHand hand, CardReaderBlockEntity reader) {
-        UUID ownKey = KeycardItem.ownKey(stack);
         if (stack.getItem() instanceof CrewMemberKeycardItem) {
             // members are pure pass tokens bound to their manager: no registering, no per-reader
             // toggling - all control goes through the manager card
@@ -391,36 +394,18 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
                 message(player, "register_complete", ChatFormatting.GREEN);
                 DKSounds.confirm(level, pos);
             }
-        } else if (ownKey != null && reader.isBlockedInGroup(ownKey)) {
-            reader.unblockInGroup(ownKey);
+        } else if (reader.accepts(stack)) {
+            // decided by what the card does right now, not by which list a key is on: a removed
+            // card that was duplicated since is shut out by an inherited key, and has to register
+            reader.revokeInGroup(KeycardItem.ownKey(stack));
+            message(player, "register_removed", ChatFormatting.WHITE);
+            DKSounds.remove(level, pos);
+        } else if (reader.admitInGroup(stack, DKConfig.MAX_REGISTRATIONS_PER_READER.get())) {
             message(player, "register_complete", ChatFormatting.GREEN);
             DKSounds.confirm(level, pos);
-        } else if (ownKey != null && reader.isRegisteredInGroup(ownKey)) {
-            // wherever in the linked group this card actually lives, not just here - see
-            // CardReaderBlockEntity#isRegisteredInGroup for the bug this avoids
-            reader.removeRegisteredFromGroup(ownKey);
-            if (reader.isRegisteredAnyInGroup(KeycardItem.inheritedKeys(stack))) {
-                reader.blockCard(ownKey);
-            }
-            message(player, "register_removed", ChatFormatting.WHITE);
-            DKSounds.remove(level, pos);
-        } else if (ownKey != null && reader.isRegisteredAnyInGroup(KeycardItem.inheritedKeys(stack))) {
-            // passes only through inherited keys: shut out just this card
-            reader.blockCard(ownKey);
-            message(player, "register_removed", ChatFormatting.WHITE);
-            DKSounds.remove(level, pos);
-        } else if (reader.getRegisteredCount() >= DKConfig.MAX_REGISTRATIONS_PER_READER.get()) {
+        } else {
             message(player, "register_limit", ChatFormatting.RED);
             DKSounds.deny(level, pos);
-        } else {
-            // keyed keycard, or a blank crew manager minting its group key
-            if (ownKey == null) {
-                ownKey = UUID.randomUUID();
-                stack.set(DKComponents.CARD_ID.get(), ownKey);
-            }
-            reader.registerCard(ownKey);
-            message(player, "register_complete", ChatFormatting.GREEN);
-            DKSounds.confirm(level, pos);
         }
         reader.clearPendingActions();
     }
@@ -455,7 +440,6 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
                 Component.translatable("dynamickeycards.link_device.tuned").withStyle(ChatFormatting.WHITE), true);
     }
 
-    /** The shared "this card doesn't open this reader" response: red light for {@link #DENIED_TICKS}, message, deny sound. */
     /**
      * Standing, empty-handed, outside register mode: a keycard worn in Curios' necklace slot
      * stands in for one held in hand, but <b>only for passing</b>. Configuring a reader (arming
@@ -474,12 +458,16 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         if (level.isClientSide) {
             return InteractionResult.PASS;
         }
-        Boolean accepted = WornKeycards.acceptedWornCard(player, reader::accepts);
+        boolean[] wornVoid = {false};
+        Boolean accepted = WornKeycards.acceptedWornCard(player, worn -> {
+            wornVoid[0] |= OwnerBoundCard.markIfVoid(worn, level);
+            return reader.accepts(worn);
+        });
         if (accepted == null) {
             return InteractionResult.PASS;
         }
         if (!accepted) {
-            denyUnregisteredCard(state, level, pos, player);
+            denyCard(state, level, pos, player, wornVoid[0] ? VOID_CARD : UNREGISTERED_CARD);
             return InteractionResult.CONSUME;
         }
         if (state.getValue(MODE) != CardReaderMode.OFF) {
@@ -489,13 +477,14 @@ public class CardReaderBlock extends FaceAttachedHorizontalDirectionalBlock impl
         return InteractionResult.SUCCESS;
     }
 
-    private ItemInteractionResult denyUnregisteredCard(BlockState state, Level level, BlockPos pos, Player player) {
+    /** The shared "this card doesn't open this reader" response: red light for {@link #DENIED_TICKS}, message, deny sound. */
+    private ItemInteractionResult denyCard(BlockState state, Level level, BlockPos pos, Player player, String key) {
         if (!level.isClientSide) {
             if (state.getValue(MODE) == CardReaderMode.OFF) {
                 setMode(level, pos, state, CardReaderMode.DENIED);
                 level.scheduleTick(pos, this, DENIED_TICKS);
             }
-            message(player, "unregistered_card", ChatFormatting.RED);
+            DKMessages.actionBar(player, key, ChatFormatting.RED);
             DKSounds.deny(level, pos);
         }
         return ItemInteractionResult.CONSUME;

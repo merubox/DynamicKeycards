@@ -1,11 +1,8 @@
 package com.mbx.dynamickeycards.block;
 
-import com.mbx.dynamickeycards.DKSounds;
 import com.mojang.serialization.MapCodec;
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
@@ -204,11 +201,7 @@ public class CeilingSensorBlock extends Block implements EntityBlock, MotionSens
         }
         UUID boundReaderId = sensor instanceof AdvancedSensorBlockEntity advanced ? advanced.getBoundReader() : null;
         if (!MaintenanceAccess.hasReaderLinkedAccess(player, stack, level, boundReaderId)) {
-            if (!level.isClientSide) {
-                player.displayClientMessage(
-                        Component.translatable("dynamickeycards.link_device.maintenance_denied").withStyle(ChatFormatting.RED), true);
-                DKSounds.deny(level, pos);
-            }
+            MaintenanceAccess.deny(player, stack, level, pos, "dynamickeycards.link_device.maintenance_denied");
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
         if (player.isShiftKeyDown()) {

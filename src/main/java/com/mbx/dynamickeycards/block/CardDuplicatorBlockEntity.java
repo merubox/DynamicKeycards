@@ -10,6 +10,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -31,6 +32,14 @@ public class CardDuplicatorBlockEntity extends BlockEntity implements WrenchPick
     private boolean sourceIsManager;
     private final WrenchPickupState wrenchPickup = new WrenchPickupState();
 
+    /** How long a request to reset stays open - as long as binding an estate card does. */
+    private static final int RESET_CONFIRM_TICKS = 100;
+    private static final int RESET_REPEAT_TICKS = 7;
+    @Nullable
+    private UUID resetAskedBy;
+    private long resetAskedAt;
+    private long resetLastTap;
+
     public CardDuplicatorBlockEntity(BlockPos pos, BlockState state) {
         super(DKBlockEntities.CARD_DUPLICATOR.get(), pos, state);
     }
@@ -48,6 +57,30 @@ public class CardDuplicatorBlockEntity extends BlockEntity implements WrenchPick
     @Override
     public void clearPendingActions() {
         wrenchPickup.clear();
+    }
+
+    /** What a tap means for resetting estate cards - see {@link #tapReset}. */
+    enum ResetTap { ASK, HELD, CONFIRM }
+
+    /**
+     * The first tap asks, the next one confirms. There is no undo, so the taps a held-down button
+     * repeats (every 4 ticks) don't confirm anything: it takes letting go and clicking again. Not
+     * saved, same as a wrench pickup.
+     */
+    ResetTap tapReset(Player player, long now) {
+        boolean samePlayer = player.getUUID().equals(resetAskedBy);
+        boolean held = samePlayer && now - resetLastTap < RESET_REPEAT_TICKS;
+        resetLastTap = now;
+        if (held) {
+            return ResetTap.HELD;
+        }
+        if (samePlayer && now - resetAskedAt < RESET_CONFIRM_TICKS) {
+            resetAskedBy = null;
+            return ResetTap.CONFIRM;
+        }
+        resetAskedBy = player.getUUID();
+        resetAskedAt = now;
+        return ResetTap.ASK;
     }
 
     @Nullable

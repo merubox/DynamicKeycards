@@ -26,7 +26,7 @@ public enum ProtectionProvider implements IBlockComponentProvider, IServerDataPr
 
     @Override
     public void appendServerData(CompoundTag data, BlockAccessor accessor) {
-        if (accessor.getLevel() instanceof ServerLevel level && DeviceProtection.isProtected(level, accessor.getPosition())) {
+        if (accessor.getLevel() instanceof ServerLevel level && DeviceProtection.isProtectedIfLoaded(level, accessor.getPosition())) {
             data.putBoolean(PROTECTED_KEY, true);
         }
     }
